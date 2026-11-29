@@ -190,6 +190,7 @@ function App() {
   const [editingSegmentTags, setEditingSegmentTags] = useState<SegmentTags>();
   const [mediaSourceQuality, setMediaSourceQuality] = useState(0);
   const [hdrPreviewMode, setHdrPreviewMode] = useState<HdrPreviewMode>('hdr');
+  const [mpvSidecarOpen, setMpvSidecarOpen] = useState(false);
   const [encBitrate, setEncBitrate] = useState<number | undefined>();
   const [exportCount, setExportCount] = useState(0);
   const [maxKeyframes, setMaxKeyframes] = useState(10000);
@@ -217,6 +218,29 @@ function App() {
 
   const { working, setWorking, workingRef, abortWorking } = useLoading();
   const { videoRef, videoContainerRef, playbackRate, setPlaybackRate, outputPlaybackRate, setOutputPlaybackRate, commandedTime, seekAbs, playingRef, getRelevantTime, setPlaying, onSeeked, relevantTime, onStartPlaying, setCommandedTime, setOutputPlaybackRateState, commandedTimeRef, onStopPlaying, onVideoAbort, playerTime, setPlayerTime, playbackMode, setPlaybackMode, playbackModeRef, playing, play, pause, seekRel } = useVideo({ filePath });
+
+  const handleMpvOpen = useCallback(async () => {
+    if (filePath == null) return;
+    const time = videoRef.current?.currentTime ?? 0;
+    const result = await mainApi.mpvOpen(filePath, time);
+    if (result.ok) {
+      setMpvSidecarOpen(true);
+    } else {
+      setMpvSidecarOpen(false);
+      errorToast(result.error ?? i18n.t('Could not open the mpv preview'));
+    }
+  }, [filePath, videoRef]);
+
+  const handleMpvClose = useCallback(async () => {
+    setMpvSidecarOpen(false);
+    await mainApi.mpvClose();
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMpvSidecarOpen(false);
+    mainApi.mpvClose().catch((err: unknown) => console.error('Failed to close mpv sidecar', err));
+  }, [filePath]);
   const { timecodePlaceholder, formatTimecode, parseTimecode, getFrameCount, promptTimecode } = useTimecode({ detectedFps, timecodeFormat, showGenericDialog });
   const { loadSubtitle, subtitlesByStreamId, setSubtitlesByStreamId } = useSubtitles();
 
@@ -2721,6 +2745,14 @@ function App() {
 
                   {/* Middle part (also shown in fullscreen): */}
                   <div style={{ position: 'relative', flexGrow: 1, overflow: 'hidden' }} ref={videoContainerRef}>
+                    {isFileOpened && hasVideo && (
+                      <div className="no-user-select" style={{ position: 'absolute', top: 0, left: 0, zIndex: 1, marginTop: '1em', marginLeft: '1em', display: 'flex', alignItems: 'center', gap: '.25em', color: 'var(--gray-12)', opacity: 0.7 }}>
+                        <div style={{ cursor: 'pointer', pointerEvents: 'initial', padding: '.2em' }} role="button" onClick={() => { handleMpvOpen().catch((err: unknown) => console.error('Failed to open mpv sidecar', err)); }} title={t('Open the mpv sidecar, or sync it to the current position')}>mpv</div>
+                        {mpvSidecarOpen && (
+                          <div style={{ cursor: 'pointer', pointerEvents: 'initial', padding: '.2em' }} role="button" onClick={() => { handleMpvClose().catch((err: unknown) => console.error('Failed to close mpv sidecar', err)); }} title={t('Close the mpv sidecar')}>×</div>
+                        )}
+                      </div>
+                    )}
                     {!isFileOpened && <NoFileLoaded mifiLink={mifiLink} currentCutSeg={currentCutSeg} onClick={openFilesDialog} darkMode={darkMode} keyBindingByAction={keyBindingByAction} />}
 
                     <div className="no-user-select" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, visibility: !isFileOpened || !hasVideo || bigWaveformEnabled ? 'hidden' : undefined }} onWheel={onTimelineWheel}>
@@ -2731,8 +2763,14 @@ function App() {
                         muted={playbackVolume === 0 || compatPlayerEnabled}
                         ref={videoRef}
                         style={mainVideoStyle}
-                        onPlay={onStartPlaying}
-                        onPause={onStopPlaying}
+                        onPlay={() => {
+                          onStartPlaying();
+                          if (mpvSidecarOpen) mainApi.mpvSetPaused(false).catch((err: unknown) => console.error('Failed to start mpv sidecar', err));
+                        }}
+                        onPause={() => {
+                          onStopPlaying();
+                          if (mpvSidecarOpen) mainApi.mpvSetPaused(true).catch((err: unknown) => console.error('Failed to pause mpv sidecar', err));
+                        }}
                         onAbort={onVideoAbort}
                         onDurationChange={onDurationChange}
                         onTimeUpdate={onTimeUpdate}
@@ -2740,7 +2778,10 @@ function App() {
                         onClick={onVideoClick}
                         onDoubleClick={toggleFullscreenVideo}
                         onFocusCapture={onVideoFocus}
-                        onSeeked={onSeeked}
+                        onSeeked={(event) => {
+                          onSeeked(event);
+                          if (mpvSidecarOpen) mainApi.mpvSeek(videoRef.current?.currentTime ?? 0).catch((err: unknown) => console.error('Failed to seek mpv sidecar', err));
+                        }}
                       >
                         {renderSubtitles()}
                       </video>

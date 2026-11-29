@@ -56,6 +56,19 @@ non-zero if a timestamp misses `--tolerance` (default 0.05 s).
 Pixel difference is only a smoke test: it does not replace a frame-hash/SSIM
 comparison or a test of the actual export.
 
+## Editor integration (prototype)
+
+When a video is open, a small `mpv` control appears at the top-left of the video area.
+It starts a separate mpv window at the current playhead; clicking it again re-syncs
+mpv to the current playhead. `×` closes the sidecar.
+
+The existing editor player stays active. Play/pause and settled seeks are mirrored
+one-way from the editor player to mpv; there is no continuous clock correction. That
+makes it possible to run both pipelines side by side and watch/listen for drift. The
+sidecar is intentionally not the editor clock yet.
+
+If mpv cannot be launched, the app shows an error toast; the editor player is unaffected.
+
 ## Vendored binaries
 
 Windows x64 builds use pinned upstream binaries:

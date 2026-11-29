@@ -40,6 +40,7 @@ import './i18n.js';
 import type { ApiActionRequest, Config } from '../common/types.js';
 import * as ffmpeg from './ffmpeg.js';
 import * as compatPlayer from './compatPlayer.js';
+import * as mpvSidecar from './mpvSidecar.js';
 import { downloadMediaUrl } from './ffmpeg.js';
 import { hasDisabledNetworking, setDisableNetworking } from './networking.js';
 
@@ -481,9 +482,17 @@ const remoteApi = {
   writeClipboardText: (text: string) => electron.clipboard.writeText(text),
   readClipboardText: () => electron.clipboard.readText(),
   openExternal,
+  mpvOpen: mpvSidecar.mpvOpen,
+  mpvSeek: mpvSidecar.mpvSeek,
+  mpvSetPaused: mpvSidecar.mpvSetPaused,
+  mpvClose: mpvSidecar.mpvClose,
 };
 
 export type RemoteApi = typeof remoteApi;
+
+app.on('before-quit', () => {
+  mpvSidecar.mpvClose().catch((err: unknown) => logger.warn('Failed to close mpv sidecar', err));
+});
 
 export type RemoteRpcApi = {
   [K in keyof RemoteApi]: Asyncify<RemoteApi[K]>;
