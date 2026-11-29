@@ -27,6 +27,7 @@
     "check-version": "node script/bumpForkVersion.ts --check",
     "pack-win": "yarn build && electron-builder --win zip --x64",
     "generate-versions": "node script/generateVersions.ts",
+    "mpv-sync": "node script/mpvSyncProbe.ts",
     "postinstall": "electron-builder install-app-deps",
     "version": "node script/postversion.ts && git add dj.mdm.unlesscut.appdata.xml",
     "scan-i18n": "i18next-cli -c i18next.config.scan.ts extract",
