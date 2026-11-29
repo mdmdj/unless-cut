@@ -60,7 +60,7 @@ comparison or a test of the actual export.
 
 Windows x64 builds use pinned upstream binaries:
 
-- FFmpeg/FFprobe: existing `yarn download-ffmpeg-win32-x64`, from `mifi/ffmpeg-builds`.
+- FFmpeg/FFprobe: existing `yarn download-ffmpeg-win32-x64`, from `mifi/ffmpeg-builds`; all pinned archive checksums are verified.
 - mpv: `yarn download-mpv-win32-x64`, from the pinned `shinchiro/mpv-winbuild-cmake` release. The script verifies the archive SHA-256 and extracts `mpv.exe` plus `d3dcompiler_43.dll` into `mpv/win32-x64/`.
 - `mpv/` is git-ignored. electron-builder copies `mpv/win32-x64/` into the packaged `resources/` directory, next to `ffmpeg.exe`.
 - macOS/Linux mpv binaries are not vendored yet; use `MPV_PATH` or the system `mpv` while prototyping.
