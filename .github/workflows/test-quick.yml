@@ -1,0 +1,40 @@
+name: Test (quick)
+
+on:
+  push:
+    branches: [master]
+    # Docs/site-only changes don't need the app test suite.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'website/**'
+
+# A newer push to the same branch makes an in-progress run obsolete.
+concurrency:
+  group: test-quick-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v6
+
+      # todo remove once fixed https://github.com/actions/setup-node/issues/531
+      - run: corepack enable
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: 'yarn'
+
+      - run: yarn install --immutable
+      - run: yarn check-version
+      - run: yarn test
+      - run: yarn tsc
+      - run: yarn lint
