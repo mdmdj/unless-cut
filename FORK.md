@@ -21,6 +21,12 @@ It is not affiliated with, endorsed by, or supported by the LosslessCut author. 
 - Binary packaging and release automation, app-store targets, and the upstream website/publishing workflows are disabled.
 - The app no longer fetches the upstream promotional config from `mifi.no`, and update checks are disabled until this fork publishes releases.
 
+## Versioning
+
+Versions are `<upstream version>-u<fork major>.<fork minor>[.<fork patch>]`, e.g. `3.70.3-u1.0`.
+The fork minor bumps by default; major bumps are explicit. See the commands in [README.md](./README.md#versioning).
+Artifact filenames include the full version.
+
 ## Notices
 
 UnlessCut is based on LosslessCut, Copyright © 2016-2026 Mikael Finstad and contributors.

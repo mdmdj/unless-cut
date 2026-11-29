@@ -33,7 +33,24 @@ yarn download-ffmpeg-linux-x64   # or the target for your platform
 yarn dev
 ```
 
-`yarn build` builds the app into `out/`. There are no packaged binaries or automatic update checks in this fork yet.
+`yarn build` builds the app into `out/`. `yarn pack-win` builds a Windows zip into `dist/UnlessCut-<version>-win-x64.zip`; binary releases are not published automatically.
+
+## Versioning
+
+UnlessCut versions as `<upstream version>-u<fork version>`, for example `3.70.3-u1.0`:
+
+- `3.70.3` is the upstream LosslessCut base.
+- `u1.0` is UnlessCut's own version. The minor part increments by default; major bumps are explicit.
+
+```bash
+yarn bump-fork                  # 3.70.3-u1.0 -> 3.70.3-u1.1
+yarn bump-fork --major          # 3.70.3-u1.1 -> 3.70.3-u2.0
+yarn bump-fork --patch          # optional hotfix part
+yarn bump-fork --upstream 3.71.0  # change the upstream base after merging upstream
+yarn check-version              # validate the version in package.json
+```
+
+Artifact filenames include the full version, e.g. `UnlessCut-3.70.3-u1.0-win-x64.zip`.
 
 ## Staying in sync with upstream
 
