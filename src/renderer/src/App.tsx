@@ -19,6 +19,9 @@ import useTimelineScroll from './hooks/useTimelineScroll';
 import useUserSettingsRoot from './hooks/useUserSettingsRoot';
 import useFfmpegOperations, { maybeMkDeepOutDir, OutputNotWritableError } from './hooks/useFfmpegOperations';
 import useKeyframes from './hooks/useKeyframes';
+import useSegmentCutInfo from './hooks/useSegmentCutInfo';
+import { addSubtitlesToOutputs, getCopyFileStreamsWithoutSubtitles, getSubtitleSegments, getTextSubtitleTracks, isSubtitleMuxSupported, isSubtitleOnlyFormat, replaceSubtitleOnlyOutputs } from './subtitlesExport';
+import type { SubtitleOutput } from './subtitlesExport';
 import useWaveform from './hooks/useWaveform';
 import useKeyboard from './hooks/useKeyboard';
 import useFileFormatState from './hooks/useFileFormatState';
@@ -66,6 +69,7 @@ import {
 } from './ffmpeg';
 import { shouldCopyStreamByDefault, getAudioStreams, getRealVideoStreams, isAudioDefinitelyNotSupported, willPlayerProperlyHandleVideo, doesPlayerSupportHevcPlayback, getSubtitleStreams, enableVideoTrack, enableAudioTrack, canHtml5PlayerPlayStreams, isMatroska } from './util/streams';
 import { needsHvc1Tag } from './util/metadata';
+import { getEffectiveExportSettings } from './util/exportSettings';
 import { exportEdlFile, readEdlFile, loadLlcProject, askForEdlImport } from './edlStore';
 import { formatYouTube, getFrameCountRaw, formatTsvHuman } from './edlFormats';
 import {
@@ -193,7 +197,7 @@ function App() {
   const [selectedBatchFiles, setSelectedBatchFiles] = useState<string[]>([]);
 
   const allUserSettings = useUserSettingsRoot();
-  const { captureFormat, keyframeCut, preserveMetadata, preserveMetadataOnMerge, preserveMovData, preserveChapters, movFastStart, avoidNegativeTs, autoMerge, timecodeFormat, invertCutSegments, autoExportExtraStreams, askBeforeClose, enableImportChapters, enableAskForFileOpenAction, playbackVolume, autoSaveProjectFile, wheelSensitivity, waveformHeight, invertTimelineScroll, language, ffmpegExperimental, hideNotifications, hideOsNotifications, autoLoadTimecode, autoDeleteMergedSegments, exportConfirmEnabled, segmentsToChapters, simpleMode, cutFileTemplate, cutMergedFileTemplate, mergedFileTemplate, keyboardSeekAccFactor, keyboardNormalSeekSpeed, keyboardSeekSpeed2, keyboardSeekSpeed3, treatInputFileModifiedTimeAsStart, treatOutputFileModifiedTimeAsStart, outFormatLocked, safeOutputFileName, enableAutoHtml5ify, segmentsToChaptersOnly, keyBindings, enableSmartCut, customFfPath, storeProjectInWorkingDir, enableOverwriteOutput, mouseWheelZoomModifierKey, mouseWheelFrameSeekModifierKey, mouseWheelKeyframeSeekModifierKey, captureFrameMethod, captureFrameQuality, captureFrameFileNameFormat, enableNativeHevc, cleanupChoices, preferStrongColors, outputFileNameMinZeroPadding, cutFromAdjustmentFrames, cutToAdjustmentFrames, waveformMode: waveformModePreference, thumbnailsEnabled, keyframesEnabled, reducedMotion, ffmpegHwaccel, videoFit } = allUserSettings.settings;
+  const { captureFormat, keyframeCut, preserveMetadata, preserveMetadataOnMerge, preserveMovData, preserveChapters, movFastStart, avoidNegativeTs, autoMerge, timecodeFormat, invertCutSegments, autoExportExtraStreams, askBeforeClose, enableImportChapters, enableAskForFileOpenAction, playbackVolume, autoSaveProjectFile, wheelSensitivity, waveformHeight, invertTimelineScroll, language, ffmpegExperimental, hideNotifications, hideOsNotifications, autoLoadTimecode, autoDeleteMergedSegments, exportConfirmEnabled, segmentsToChapters, simpleMode, cutFileTemplate, cutMergedFileTemplate, mergedFileTemplate, keyboardSeekAccFactor, keyboardNormalSeekSpeed, keyboardSeekSpeed2, keyboardSeekSpeed3, treatInputFileModifiedTimeAsStart, treatOutputFileModifiedTimeAsStart, outFormatLocked, safeOutputFileName, enableAutoHtml5ify, segmentsToChaptersOnly, keyBindings, enableSmartCut, maxCompatibility, reencodeQuality, customFfPath, storeProjectInWorkingDir, enableOverwriteOutput, mouseWheelZoomModifierKey, mouseWheelFrameSeekModifierKey, mouseWheelKeyframeSeekModifierKey, captureFrameMethod, captureFrameQuality, captureFrameFileNameFormat, enableNativeHevc, cleanupChoices, preferStrongColors, outputFileNameMinZeroPadding, cutFromAdjustmentFrames, cutToAdjustmentFrames, waveformMode: waveformModePreference, thumbnailsEnabled, keyframesEnabled, reducedMotion, ffmpegHwaccel, videoFit } = allUserSettings.settings;
   const { setCaptureFormat, setCustomOutDir, setKeyframeCut, setPlaybackVolume, setExportConfirmEnabled, setSimpleMode, setOutFormatLocked, setSafeOutputFileName, setKeyBindings, resetKeyBindings, setStoreProjectInWorkingDir, setCleanupChoices, darkMode, toggleDarkMode, setWaveformMode, setThumbnailsEnabled, setKeyframesEnabled, prefersReducedMotion, customOutDir } = allUserSettings;
 
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(!simpleMode);
@@ -595,6 +599,23 @@ function App() {
   const areWeCutting = useMemo(() => segmentsToExport.some(({ start, end }) => isCuttingStart(start) || isCuttingEnd(end, fileDuration)), [fileDuration, segmentsToExport]);
   const needSmartCut = areWeCutting && enableSmartCut;
   const isEncoding = needSmartCut || lossyMode != null;
+
+  const effectiveExportSettings = useMemo(() => getEffectiveExportSettings({
+    maxCompatibility, avoidNegativeTs, movFastStart, preserveMovData, keyframeCut, ffmpegExperimental,
+  }), [avoidNegativeTs, ffmpegExperimental, keyframeCut, maxCompatibility, movFastStart, preserveMovData]);
+
+  const mainVideoStreamsToCopy = useMemo(() => getRealVideoStreams(mainCopiedStreams), [mainCopiedStreams]);
+  const smartCutVideoStream = mainVideoStreamsToCopy.length === 1 ? mainVideoStreamsToCopy[0] : undefined;
+  const subtitleVideoStream = mainVideoStreamsToCopy.length > 0 ? (mainVideoStreamsToCopy.find((stream) => stream.index === mainVideoStream?.index) ?? mainVideoStreamsToCopy[0]) : undefined;
+
+  const { segmentCutInfos, analyzing: analyzingSegmentCutInfo } = useSegmentCutInfo({
+    enabled: enableSmartCut && areWeCutting && exportConfirmOpen,
+    filePath,
+    videoStream: smartCutVideoStream,
+    videoStreamCount: mainVideoStreamsToCopy.length,
+    detectedFps,
+    segments: segmentsToExport,
+  });
 
   const {
     concatFiles, html5ifyDummy, cutMultiple, concatCutSegments, html5ify, fixInvalidDuration, decimate, extractStreams, tryDeleteFiles,
@@ -1114,29 +1135,62 @@ function App() {
       }
 
       // throw (() => { const err = new Error('test'); err.code = 'ENOENT'; return err; })();
+      const subtitleTracks = areWeCutting && !segmentsToChaptersOnly
+        ? getTextSubtitleTracks({ copyFileStreams, allFilesMeta, paramsByFile })
+        : { tracks: [], hasUnsupported: false };
+
+      const hasNonSubtitleSelectedStream = copyFileStreams.some(({ path, streamIds }) => streamIds.some((streamId) => {
+        const stream = allFilesMeta[path]?.streams.find((s) => s.index === streamId);
+        return stream != null && stream.codec_type !== 'subtitle';
+      }));
+
+      // A subtitle-only export (e.g. one .srt) is written directly instead of muxed into a media file.
+      const subtitleOnlyOutput = areWeCutting && !segmentsToChaptersOnly && isSubtitleOnlyFormat(fileFormat)
+        && !subtitleTracks.hasUnsupported && subtitleTracks.tracks.length === 1 && !hasNonSubtitleSelectedStream;
+
+      const copyFileStreamsWithoutSubtitles = subtitleTracks.tracks.length > 0 && !subtitleTracks.hasUnsupported && isSubtitleMuxSupported(fileFormat) && hasNonSubtitleSelectedStream
+        ? getCopyFileStreamsWithoutSubtitles({ copyFileStreams, allFilesMeta })
+        : [];
+      // Subtitle-only muxable outputs (e.g. an MKV containing only subtitles) keep the track in the
+      // base cut and replace it afterwards.
+      const canAdjustSubtitles = subtitleTracks.tracks.length > 0
+        && !subtitleTracks.hasUnsupported
+        && isSubtitleMuxSupported(fileFormat)
+        && (hasNonSubtitleSelectedStream ? copyFileStreamsWithoutSubtitles.length > 0 : true);
+      const copyFileStreamsForCut = copyFileStreamsWithoutSubtitles.length > 0 ? copyFileStreamsWithoutSubtitles : copyFileStreams;
+
+      if (subtitleTracks.hasUnsupported) {
+        warnings.add(i18n.t('Some subtitle tracks could not be adjusted (bitmap or unsupported subtitle format). They were copied as before.'));
+      } else if (subtitleTracks.tracks.length > 0 && !canAdjustSubtitles && !subtitleOnlyOutput) {
+        warnings.add(i18n.t(isSubtitleOnlyFormat(fileFormat)
+          ? 'Subtitle timing was not adjusted because multiple subtitle tracks cannot be written to a subtitle-only file.'
+          : 'Subtitle timing was not adjusted because the output format does not support these subtitle tracks.'));
+      }
+
       const outFiles = await cutMultiple({
         outputDir,
         customOutDir,
         outFormat: fileFormat,
         fileDuration,
         rotation: isRotationSet ? effectiveRotation : undefined,
-        copyFileStreams,
+        copyFileStreams: copyFileStreamsForCut,
         allFilesMeta,
-        keyframeCut,
+        keyframeCut: effectiveExportSettings.keyframeCut,
         segments: segmentsToExport,
         cutFileNames,
         onProgress: setProgress,
         shortestFlag,
-        ffmpegExperimental,
+        ffmpegExperimental: effectiveExportSettings.ffmpegExperimental,
         preserveMetadata,
         preserveMetadataOnMerge,
-        preserveMovData,
+        preserveMovData: effectiveExportSettings.preserveMovData,
         preserveChapters,
-        movFastStart,
-        avoidNegativeTs,
+        movFastStart: effectiveExportSettings.movFastStart,
+        avoidNegativeTs: effectiveExportSettings.avoidNegativeTs,
         paramsByFile,
         chapters: chaptersToAdd,
         detectedFps,
+        reencodeQuality,
       });
 
       let mergedOutFilePath: string | undefined;
@@ -1164,15 +1218,101 @@ function App() {
           customOutDir,
           outFormat: fileFormat,
           segmentPaths: outFiles.map((f) => f.path),
-          ffmpegExperimental,
-          preserveMovData,
-          movFastStart,
+          ffmpegExperimental: effectiveExportSettings.ffmpegExperimental,
+          preserveMovData: effectiveExportSettings.preserveMovData,
+          movFastStart: effectiveExportSettings.movFastStart,
           onProgress: setProgress,
           chapterNames,
           preserveMetadataOnMerge,
           mergedOutFilePath,
         });
+      }
 
+      if (subtitleOnlyOutput) {
+        try {
+          setWorking({ text: i18n.t('Adjusting subtitles') });
+          const segmentSubtitleWindows = await getSubtitleSegments({
+            segments: segmentsToExport,
+            outputPaths: [],
+            filePath,
+            videoStream: undefined,
+            keyframeCut: effectiveExportSettings.keyframeCut,
+            enableSmartCut: false,
+          });
+
+          const [track] = subtitleTracks.tracks;
+          invariant(track != null);
+
+          const subtitleOutputs: SubtitleOutput[] = [];
+          if (willMerge && mergedOutFilePath != null) {
+            subtitleOutputs.push({ path: mergedOutFilePath, segments: segmentSubtitleWindows });
+            if (!autoDeleteMergedSegments) {
+              outFiles.forEach((file, i) => {
+                const window = segmentSubtitleWindows[i];
+                if (file.created && window != null) subtitleOutputs.push({ path: file.path, segments: [window] });
+              });
+            }
+          } else if (!willMerge) {
+            outFiles.forEach((file, i) => {
+              const window = segmentSubtitleWindows[i];
+              if (file.created && window != null) subtitleOutputs.push({ path: file.path, segments: [window] });
+            });
+          }
+
+          const subtitleResult = await replaceSubtitleOnlyOutputs({ outputs: subtitleOutputs, track, outFormat: fileFormat });
+          subtitleResult.warnings.forEach((warning) => warnings.add(warning));
+        } catch (err) {
+          console.error('Failed to adjust subtitles', err);
+          warnings.add(i18n.t('Failed to adjust subtitles.'));
+        } finally {
+          setWorking({ text: i18n.t('Exporting') });
+        }
+      } else if (canAdjustSubtitles) {
+        try {
+          setWorking({ text: i18n.t('Adjusting subtitles') });
+          const segmentSubtitleWindows = await getSubtitleSegments({
+            segments: segmentsToExport,
+            outputPaths: hasNonSubtitleSelectedStream ? outFiles.map((f) => f.path) : [],
+            filePath,
+            videoStream: hasNonSubtitleSelectedStream ? subtitleVideoStream : undefined,
+            keyframeCut: effectiveExportSettings.keyframeCut,
+            enableSmartCut,
+          });
+
+          const subtitleOutputs: SubtitleOutput[] = [];
+          if (willMerge && mergedOutFilePath != null) {
+            subtitleOutputs.push({ path: mergedOutFilePath, segments: segmentSubtitleWindows });
+            if (!autoDeleteMergedSegments) {
+              outFiles.forEach((file, i) => {
+                const window = segmentSubtitleWindows[i];
+                if (file.created && window != null) subtitleOutputs.push({ path: file.path, segments: [window] });
+              });
+            }
+          } else if (!willMerge) {
+            outFiles.forEach((file, i) => {
+              const window = segmentSubtitleWindows[i];
+              if (file.created && window != null) subtitleOutputs.push({ path: file.path, segments: [window] });
+            });
+          }
+
+          const subtitleResult = await addSubtitlesToOutputs({
+            outputs: subtitleOutputs,
+            tracks: subtitleTracks.tracks,
+            outFormat: fileFormat,
+            movFastStart: effectiveExportSettings.movFastStart,
+            preserveMovData: effectiveExportSettings.preserveMovData,
+            hasUnsupported: subtitleTracks.hasUnsupported,
+          });
+          subtitleResult.warnings.forEach((warning) => warnings.add(warning));
+        } catch (err) {
+          console.error('Failed to adjust subtitles', err);
+          warnings.add(i18n.t('Failed to adjust subtitles.'));
+        } finally {
+          setWorking({ text: i18n.t('Exporting') });
+        }
+      }
+
+      if (willMerge) {
         // don't delete existing files that were not created by losslesscut now (due to overwrite disabled) https://github.com/mifi/lossless-cut/issues/2436
         const createdOutFiles = outFiles.flatMap((f) => (f.created ? [f.path] : []));
         if (autoDeleteMergedSegments) await tryDeleteFiles(createdOutFiles);
@@ -1260,7 +1400,7 @@ function App() {
       setWorking(undefined);
       setProgress(undefined);
     }
-  }, [filePath, numStreamsToCopy, haveInvalidSegs, workingRef, setWorking, segmentsToChaptersOnly, cutFileTemplateOrDefault, generateCutFileNames, cutMultiple, outputDir, customOutDir, fileFormat, fileDuration, isRotationSet, effectiveRotation, copyFileStreams, allFilesMeta, keyframeCut, segmentsToExport, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMetadataOnMerge, preserveMovData, preserveChapters, movFastStart, avoidNegativeTs, paramsByFile, detectedFps, willMerge, enableOverwriteOutput, exportConfirmEnabled, mainFileFormat, mainStreams, exportExtraStreams, areWeCutting, simpleMode, prefersReducedMotion, cleanupChoices, hideAllNotifications, segmentsOrInverse.selected, t, cutMergedFileTemplateOrDefault, segmentsToChapters, invertCutSegments, generateCutMergedFileNames, concatCutSegments, autoDeleteMergedSegments, tryDeleteFiles, nonCopiedExtraStreams, extractStreams, askForCleanupChoices, cleanupFiles, showOsNotification, openCutFinishedDialog, handleExportFailed]);
+  }, [filePath, numStreamsToCopy, haveInvalidSegs, workingRef, setWorking, segmentsToChaptersOnly, cutFileTemplateOrDefault, generateCutFileNames, cutMultiple, outputDir, customOutDir, fileFormat, fileDuration, isRotationSet, effectiveRotation, copyFileStreams, allFilesMeta, effectiveExportSettings, segmentsToExport, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMetadataOnMerge, preserveChapters, paramsByFile, detectedFps, reencodeQuality, willMerge, enableOverwriteOutput, exportConfirmEnabled, mainFileFormat, mainStreams, exportExtraStreams, areWeCutting, enableSmartCut, subtitleVideoStream, simpleMode, prefersReducedMotion, cleanupChoices, hideAllNotifications, segmentsOrInverse.selected, t, cutMergedFileTemplateOrDefault, segmentsToChapters, invertCutSegments, generateCutMergedFileNames, concatCutSegments, autoDeleteMergedSegments, tryDeleteFiles, nonCopiedExtraStreams, extractStreams, askForCleanupChoices, cleanupFiles, showOsNotification, openCutFinishedDialog, handleExportFailed]);
 
   const onExportPress = useCallback(async () => {
     if (!filePath) return;
@@ -2786,7 +2926,7 @@ function App() {
 
                 {/* Dialogs */}
 
-                <ExportConfirm areWeCutting={areWeCutting} segmentsOrInverse={segmentsOrInverse} segmentsToExport={segmentsToExport} willMerge={willMerge} visible={exportConfirmOpen} onClosePress={closeExportConfirm} onExportConfirm={onExportConfirm} renderOutFmt={renderOutFmt} outputDir={outputDir} numStreamsTotal={numStreamsTotal} numStreamsToCopy={numStreamsToCopy} onShowStreamsSelectorClick={handleShowStreamsSelectorClick} outFormat={fileFormat} cutFileTemplate={cutFileTemplateOrDefault} cutMergedFileTemplate={cutMergedFileTemplateOrDefault} generateCutFileNames={generateCutFileNames} generateCutMergedFileNames={generateCutMergedFileNames} currentSegIndexSafe={currentSegIndexSafe} mainCopiedThumbnailStreams={mainCopiedThumbnailStreams} hvc1NeededStreams={hvc1NeededStreams} needSmartCut={needSmartCut} isEncoding={isEncoding} encBitrate={encBitrate} setEncBitrate={setEncBitrate} toggleSettings={toggleSettings} outputPlaybackRate={outputPlaybackRate} lossyMode={lossyMode} neighbouringKeyFrames={neighbouringKeyFrames} findNearestKeyFrameTime={findNearestKeyFrameTime} />
+                <ExportConfirm areWeCutting={areWeCutting} segmentsOrInverse={segmentsOrInverse} segmentsToExport={segmentsToExport} willMerge={willMerge} visible={exportConfirmOpen} onClosePress={closeExportConfirm} onExportConfirm={onExportConfirm} renderOutFmt={renderOutFmt} outputDir={outputDir} numStreamsTotal={numStreamsTotal} numStreamsToCopy={numStreamsToCopy} onShowStreamsSelectorClick={handleShowStreamsSelectorClick} outFormat={fileFormat} cutFileTemplate={cutFileTemplateOrDefault} cutMergedFileTemplate={cutMergedFileTemplateOrDefault} generateCutFileNames={generateCutFileNames} generateCutMergedFileNames={generateCutMergedFileNames} currentSegIndexSafe={currentSegIndexSafe} mainCopiedThumbnailStreams={mainCopiedThumbnailStreams} hvc1NeededStreams={hvc1NeededStreams} isEncoding={isEncoding} encBitrate={encBitrate} setEncBitrate={setEncBitrate} toggleSettings={toggleSettings} outputPlaybackRate={outputPlaybackRate} lossyMode={lossyMode} neighbouringKeyFrames={neighbouringKeyFrames} findNearestKeyFrameTime={findNearestKeyFrameTime} segmentCutInfos={segmentCutInfos} analyzingSegmentCutInfo={analyzingSegmentCutInfo} />
 
                 <Dialog.Root open={streamsSelectorShown} onOpenChange={setStreamsSelectorShown}>
                   <Dialog.Portal>

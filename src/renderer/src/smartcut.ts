@@ -1,9 +1,11 @@
 import i18n from 'i18next';
 
 import { getRealVideoStreams, getVideoTimebase } from './util/streams';
+import { getCrfForCodec } from './util/reencodeQuality';
 
 import { readKeyframesAroundTime, findNextKeyframe, findKeyframeAtExactTime } from './ffmpeg';
 import type { FFprobeStream } from '../../common/ffprobe';
+import type { ReencodeQuality } from '../../common/types';
 import { UserFacingError } from '../errors';
 import { readFileSize } from './util';
 
@@ -46,10 +48,11 @@ export async function needsSmartCut({ path, desiredCutFrom, videoStream }: {
   };
 }
 
-export async function getCodecParams({ path, fileDuration, streams }: {
+export async function getCodecParams({ path, fileDuration, streams, reencodeQuality }: {
   path: string,
   fileDuration: number | undefined,
   streams: Pick<FFprobeStream, 'has_b_frames' | 'time_base' | 'codec_type' | 'disposition' | 'index' | 'bit_rate' | 'codec_name'>[],
+  reencodeQuality: ReencodeQuality,
 }) {
   const videoStreams = getRealVideoStreams(streams);
   if (videoStreams.length > 1) throw new Error('Can only smart cut video with exactly one video stream');
@@ -58,24 +61,29 @@ export async function getCodecParams({ path, fileDuration, streams }: {
 
   if (videoStream == null) throw new Error('Smart cut only works on videos');
 
-  let videoBitrate = parseInt(videoStream.bit_rate!, 10);
-  if (Number.isNaN(videoBitrate)) {
-    console.warn('Unable to detect input bitrate.');
-    const size = await readFileSize(path);
-    if (fileDuration == null) throw new Error('Video duration is unknown, cannot estimate bitrate');
-    videoBitrate = (size * 8) / fileDuration;
-    console.warn('Estimated bitrate.', videoBitrate / 1e6, 'Mbit/s');
-  }
-
-  // to account for inaccuracies and quality loss
-  // see discussion https://github.com/mifi/lossless-cut/issues/126#issuecomment-1602266688
-  videoBitrate = Math.floor(videoBitrate * 1.2);
-
   const { codec_name: detectedVideoCodec } = videoStream;
   if (detectedVideoCodec == null) throw new Error('Unable to determine codec for smart cut');
 
   const videoCodec = mapVideoCodec(detectedVideoCodec);
-  console.log({ detectedVideoCodec, videoCodec });
+  const crf = reencodeQuality === 'bitrate' ? undefined : getCrfForCodec({ codec: detectedVideoCodec, quality: reencodeQuality });
+
+  let videoBitrate: number | undefined;
+  if (crf == null) {
+    videoBitrate = parseInt(videoStream.bit_rate!, 10);
+    if (Number.isNaN(videoBitrate)) {
+      console.warn('Unable to detect input bitrate.');
+      const size = await readFileSize(path);
+      if (fileDuration == null) throw new Error('Video duration is unknown, cannot estimate bitrate');
+      videoBitrate = (size * 8) / fileDuration;
+      console.warn('Estimated bitrate.', videoBitrate / 1e6, 'Mbit/s');
+    }
+
+    // to account for inaccuracies and quality loss
+    // see discussion https://github.com/mifi/lossless-cut/issues/126#issuecomment-1602266688
+    videoBitrate = Math.floor(videoBitrate * 1.2);
+  }
+
+  console.log({ detectedVideoCodec, videoCodec, crf, videoBitrate });
 
   const timebase = getVideoTimebase(videoStream);
   if (timebase == null) console.warn('Unable to determine timebase', videoStream.time_base);
@@ -87,7 +95,8 @@ export async function getCodecParams({ path, fileDuration, streams }: {
   return {
     videoStream,
     videoCodec,
-    videoBitrate: Math.floor(videoBitrate),
+    videoBitrate,
+    crf,
     videoTimebase: timebase,
   };
 }

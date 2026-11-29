@@ -14,13 +14,17 @@ Here's everything it can do, and what people use it for. Which functions are ava
 - Timeline with zoom and frame/keyframe jumping, for cutting around keyframes
 - Video thumbnails and audio waveform on the timeline
 - Play or loop the current segment, or all selected segments in order
-- [Smart cut](https://github.com/mifi/lossless-cut/issues/126) (experimental), to allow cutting between keyframes. It doesn't work for all files.
+- [Smart cut](https://github.com/mifi/lossless-cut/issues/126) (hybrid), to make cuts start on the exact frame: the beginning of each clip (up to the next keyframe) is re-encoded, the rest is copied losslessly. Only works for some files.
+- Choose a cut precision preset: prioritize quality (fully lossless, cuts start at the previous keyframe) or prioritize timing (frame-accurate)
+- See per segment whether it will be a lossless copy or will be (partially) re-encoded, before exporting
+- Choose the re-encode quality for the frame-accurate part (high or balanced CRF, or match the source bitrate)
+- "Maximize compatibility" mode, which pins timestamp, faststart and metadata settings to values that behave well on most players and platforms
 - Choose between keyframe cut and normal cut, and fine-tune other export options
 - Extremely fast removal of all non-keyframes, "Decimate video" (for example for a timelapse)
 - Speed up or slow down a video or audio file ([by changing the FPS](https://github.com/mifi/lossless-cut/issues/1712)). Do this as a separate step, not while cutting.
 - Lossless crop and aspect ratio change of H.264/H.265 video (not all players respect it)
 
-Lossless cuts can only start at a keyframe, so a cut starts at the keyframe before your cut point, a fraction of a second up to several seconds earlier depending on the encoding. See [Troubleshooting](troubleshooting.md) for more.
+A fully lossless cut can only start at a keyframe, so it starts at the keyframe before your cut point, a fraction of a second up to several seconds earlier depending on the encoding. To start exactly at the cut point, use the frame-accurate (hybrid) preset, which re-encodes the start of the clip. See [Troubleshooting](troubleshooting.md) for more.
 
 ## Segments
 
@@ -52,6 +56,7 @@ Lossless cuts can only start at a keyframe, so a cut starts at the keyframe befo
 - Keep data tracks, like GoPro telemetry (GPMF)
 - Choose the video and audio tracks for playback, and play several audio tracks at once
 - View subtitles
+- Subtitle timing is adjusted when cutting and merging: cues active at a cut point are kept, cue ends are clipped to the clip, and merged cues are shifted to the merged timeline (text subtitle tracks)
 
 ## Metadata
 

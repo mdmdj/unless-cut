@@ -376,6 +376,19 @@ export async function extractSubtitleTrack(filePath: string, streamId: number) {
   return decodeText(stdout);
 }
 
+export async function extractSubtitleTrackAss(filePath: string, streamId: number) {
+  const args = [
+    '-hide_banner',
+    '-i', filePath,
+    '-map', `0:${streamId}`,
+    '-f', 'ass',
+    '-',
+  ];
+
+  const { stdout } = await runFfmpeg(args);
+  return decodeText(stdout);
+}
+
 export async function extractSubtitleTrackToSegments(filePath: string, streamId: number) {
   const srt = await extractSubtitleTrack(filePath, streamId);
   return parseSrtToSegments(srt);

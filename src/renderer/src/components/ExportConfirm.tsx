@@ -23,15 +23,18 @@ import type { SegmentToExport } from '../types';
 import type { GenerateOutFileNames } from '../util/outputNameTemplate';
 import { defaultCutFileTemplate, defaultCutMergedFileTemplate } from '../util/outputNameTemplate';
 import type { FFprobeStream } from '../../../common/ffprobe';
-import type { AvoidNegativeTs, PreserveMetadata } from '../../../common/types';
+import type { AvoidNegativeTs, PreserveMetadata, ReencodeQuality } from '../../../common/types';
 import TextInput from './TextInput';
 import type { UseSegments } from '../hooks/useSegments';
 import ExportSheet from './ExportSheet';
 import ToggleExportConfirm from './ToggleExportConfirm';
+import SegmentCutInfoList from './SegmentCutInfoList';
 import type { LossyMode } from '../../../main';
 import AnimatedTr from './AnimatedTr';
 import type { Frame } from '../ffmpeg';
 import type { FindNearestKeyframeTime } from '../hooks/useKeyframes';
+import type { SegmentCutInfo } from '../segmentCutInfo';
+import { getCompatibilityOverrides, getEffectiveExportSettings } from '../util/exportSettings';
 import { troubleshootingUrl } from '../../../common/constants';
 import OutDirSelector from './OutDirSelector';
 import mainApi from '../mainApi';
@@ -133,7 +136,6 @@ function ExportConfirm({
   segmentsOrInverse,
   mainCopiedThumbnailStreams,
   hvc1NeededStreams,
-  needSmartCut,
   isEncoding,
   encBitrate,
   setEncBitrate,
@@ -142,6 +144,8 @@ function ExportConfirm({
   lossyMode,
   neighbouringKeyFrames,
   findNearestKeyFrameTime,
+  segmentCutInfos,
+  analyzingSegmentCutInfo,
 } : {
   areWeCutting: boolean,
   segmentsToExport: SegmentToExport[],
@@ -163,7 +167,6 @@ function ExportConfirm({
   segmentsOrInverse: UseSegments['segmentsOrInverse'],
   mainCopiedThumbnailStreams: FFprobeStream[],
   hvc1NeededStreams: FFprobeStream[],
-  needSmartCut: boolean,
   isEncoding: boolean,
   encBitrate: number | undefined,
   setEncBitrate: Dispatch<SetStateAction<number | undefined>>,
@@ -172,10 +175,12 @@ function ExportConfirm({
   lossyMode: LossyMode | undefined,
   neighbouringKeyFrames: Frame[],
   findNearestKeyFrameTime: FindNearestKeyframeTime,
+  segmentCutInfos: SegmentCutInfo[],
+  analyzingSegmentCutInfo: boolean,
 }) {
   const { t } = useTranslation();
 
-  const { keyframeCut, toggleKeyframeCut, preserveMovData, setPreserveMovData, preserveMetadata, setPreserveMetadata, preserveChapters, setPreserveChapters, movFastStart, setMovFastStart, avoidNegativeTs, setAvoidNegativeTs, autoDeleteMergedSegments, exportConfirmEnabled, toggleExportConfirmEnabled, segmentsToChapters, setSegmentsToChapters, preserveMetadataOnMerge, setPreserveMetadataOnMerge, enableSmartCut, setEnableSmartCut, effectiveExportMode, enableOverwriteOutput, setEnableOverwriteOutput, ffmpegExperimental, setFfmpegExperimental, cutFromAdjustmentFrames, setCutFromAdjustmentFrames, cutToAdjustmentFrames, setCutToAdjustmentFrames, setCutFileTemplate, setCutMergedFileTemplate, simpleMode, keyframesEnabled } = useUserSettings();
+  const { keyframeCut, toggleKeyframeCut, preserveMovData, setPreserveMovData, preserveMetadata, setPreserveMetadata, preserveChapters, setPreserveChapters, movFastStart, setMovFastStart, avoidNegativeTs, setAvoidNegativeTs, autoDeleteMergedSegments, exportConfirmEnabled, toggleExportConfirmEnabled, segmentsToChapters, setSegmentsToChapters, preserveMetadataOnMerge, setPreserveMetadataOnMerge, enableSmartCut, setEnableSmartCut, maxCompatibility, setMaxCompatibility, reencodeQuality, setReencodeQuality, effectiveExportMode, enableOverwriteOutput, setEnableOverwriteOutput, ffmpegExperimental, setFfmpegExperimental, cutFromAdjustmentFrames, setCutFromAdjustmentFrames, cutToAdjustmentFrames, setCutToAdjustmentFrames, setCutFileTemplate, setCutMergedFileTemplate, simpleMode, keyframesEnabled } = useUserSettings();
 
   const [showAdvanced, setShowAdvanced] = useState(!simpleMode);
 
@@ -187,6 +192,14 @@ function ExportConfirm({
 
   const isMov = ffmpegIsMov(outFormat);
   const isIpod = outFormat === 'ipod';
+
+  const effectiveExportSettings = useMemo(() => getEffectiveExportSettings({
+    maxCompatibility, avoidNegativeTs, movFastStart, preserveMovData, keyframeCut, ffmpegExperimental,
+  }), [avoidNegativeTs, ffmpegExperimental, keyframeCut, maxCompatibility, movFastStart, preserveMovData]);
+
+  const compatibilityOverrides = useMemo(() => getCompatibilityOverrides({
+    maxCompatibility, avoidNegativeTs, movFastStart, preserveMovData, keyframeCut, ffmpegExperimental,
+  }), [avoidNegativeTs, ffmpegExperimental, keyframeCut, maxCompatibility, movFastStart, preserveMovData]);
 
   // some thumbnail streams (png,jpg etc) cannot always be cut correctly, so we warn if they try to.
   const areWeCuttingProblematicStreams = areWeCutting && mainCopiedThumbnailStreams.length > 0;
@@ -203,26 +216,47 @@ function ExportConfirm({
   }, [neighbouringKeyFrames.length, segmentsToExport, findNearestKeyFrameTime]);
 
   const notices = useMemo(() => {
-    const specific: Record<'exportMode' | 'problematicStreams' | 'movFastStart' | 'preserveMovData' | 'smartCut' | 'cutMode' | 'avoidNegativeTs' | 'overwriteOutput', Notice | undefined> = {
+    const unavailableSegmentCount = segmentCutInfos.filter((info) => info.mode === 'unavailable').length;
+
+    const specific: Record<'exportMode' | 'problematicStreams' | 'movFastStart' | 'preserveMovData' | 'smartCut' | 'cutMode' | 'avoidNegativeTs' | 'overwriteOutput' | 'compatibility', Notice | undefined> = {
       exportMode: effectiveExportMode === 'segments_to_chapters' ? { text: i18n.t('Segments to chapters mode is active, this means that the file will not be cut. Instead chapters will be created from the segments.') } : undefined,
       problematicStreams: areWeCuttingProblematicStreams ? { warning: true, text: <Trans>Warning: Cutting thumbnail tracks is known to cause problems. Consider disabling track {{ trackNumber: mainCopiedThumbnailStreams[0] ? mainCopiedThumbnailStreams[0].index + 1 : 0 }}.</Trans> } : undefined,
-      movFastStart: isMov && isIpod && !movFastStart ? { warning: true, text: t('For the ipod format, it is recommended to activate this option') } : undefined,
-      preserveMovData: isMov && isIpod && preserveMovData ? { warning: true, text: t('For the ipod format, it is recommended to deactivate this option') } : undefined,
-      smartCut: areWeCutting && needSmartCut ? { warning: true, text: t('Smart cut is experimental and will not work on all files.') } : undefined,
-      cutMode: areWeCutting && !isEncoding && !keyframeCut ? { text: t('Note: Keyframe cut is recommended for most common files') } : undefined,
+      movFastStart: isMov && isIpod && !effectiveExportSettings.movFastStart ? { warning: true, text: t('For the ipod format, it is recommended to activate this option') } : undefined,
+      preserveMovData: isMov && isIpod && effectiveExportSettings.preserveMovData ? { warning: true, text: t('For the ipod format, it is recommended to deactivate this option') } : undefined,
+      smartCut: areWeCutting && enableSmartCut
+        ? (unavailableSegmentCount > 0
+          ? { warning: true, text: t('Smart cut is not available for some clips. See the list below.') }
+          : { text: t('The beginning of each clip is re-encoded to land on the exact frame. The rest is copied losslessly.') })
+        : undefined,
+      cutMode: areWeCutting && !isEncoding && !effectiveExportSettings.keyframeCut ? { text: t('Note: Keyframe cut is recommended for most common files') } : undefined,
       avoidNegativeTs: !isEncoding ? (() => {
         if (willMerge) {
-          if (avoidNegativeTs !== 'make_non_negative') {
+          if (effectiveExportSettings.avoidNegativeTs !== 'make_non_negative') {
             return { text: t('When merging, it\'s generally recommended to set this to "make_non_negative"') };
           }
           return undefined;
         }
-        if (!['make_zero', 'auto'].includes(avoidNegativeTs)) {
+        if (!['make_zero', 'auto'].includes(effectiveExportSettings.avoidNegativeTs)) {
           return { text: t('It\'s generally recommended to set this to one of: {{values}}', { values: '"auto", "make_zero"' }) };
         }
         return undefined;
       })() : undefined,
       overwriteOutput: enableOverwriteOutput ? { text: t('Existing files will be overwritten without warning!') } : undefined,
+      compatibility: maxCompatibility
+        ? {
+          text: compatibilityOverrides.length > 0
+            ? t('Compatibility mode overrides: {{overrides}}', {
+              overrides: compatibilityOverrides.map((override) => ({
+                avoidNegativeTs: t('timestamps start at zero'),
+                movFastStart: t('faststart'),
+                preserveMovData: t('no MP4/MOV metadata'),
+                keyframeCut: t('keyframe cut'),
+                ffmpegExperimental: t('no experimental FFmpeg flags'),
+              }[override])).join(', '),
+            })
+            : t('Compatibility mode is on. All compatibility-sensitive settings are already at their safest values.'),
+        }
+        : undefined,
     };
 
     const generic: GenericNotice[] = [];
@@ -257,7 +291,7 @@ function ExportConfirm({
       specific,
       totalNum: generic.filter((n) => n.warning).length + Object.values(specific).filter((n) => n?.warning).length,
     };
-  }, [effectiveExportMode, areWeCuttingProblematicStreams, mainCopiedThumbnailStreams, isMov, isIpod, movFastStart, t, preserveMovData, areWeCutting, needSmartCut, isEncoding, keyframeCut, enableOverwriteOutput, simpleMode, willMerge, avoidNegativeTs, outFormat, outputPlaybackRate, keyframesEnabled, haveSegmentWithProblematicKeyframe, hvc1NeededStreams]);
+  }, [effectiveExportMode, areWeCuttingProblematicStreams, mainCopiedThumbnailStreams, isMov, isIpod, effectiveExportSettings, t, areWeCutting, enableSmartCut, segmentCutInfos, isEncoding, enableOverwriteOutput, simpleMode, willMerge, outFormat, outputPlaybackRate, keyframesEnabled, haveSegmentWithProblematicKeyframe, hvc1NeededStreams, maxCompatibility, compatibilityOverrides]);
 
   const exportModeDescription = useMemo(() => ({
     segments_to_chapters: t('Don\'t cut the file, but instead export an unmodified original which has chapters generated from segments'),
@@ -292,8 +326,20 @@ function ExportConfirm({
     showHelpText({ text: i18n.t('With "keyframe cut", we will cut at the nearest keyframe before the desired start cutpoint. This is recommended for most files. With "Normal cut" you may have to manually set the cutpoint a few frames before the next keyframe to achieve a precise cut') });
   }, [showHelpText]);
 
-  const onSmartCutHelpPress = useCallback(() => {
-    showHelpText({ text: i18n.t('This experimental feature will re-encode the part of the video from the cutpoint until the next keyframe in order to attempt to make a 100% accurate cut. Only works on some files. I\'ve had success with some h264 files, and only a few h265 files. See more here: {{url}}', { url: 'https://github.com/mifi/lossless-cut/issues/126' }) });
+  const onCutPrecisionHelpPress = useCallback(() => {
+    showHelpText({
+      text: i18n.t(enableSmartCut
+        ? 'Frame-accurate: the beginning of each clip (up to the next keyframe) is re-encoded so the cut lands on the exact frame. The rest is copied losslessly. This produces a normal file that needs no special player support.'
+        : 'Lossless: every clip is a bit-identical copy. A cut can only start at a keyframe, so the clip may include extra content before your cut point. Nothing is re-encoded.'),
+    });
+  }, [enableSmartCut, showHelpText]);
+
+  const onMaxCompatibilityHelpPress = useCallback(() => {
+    showHelpText({ text: i18n.t('Forces settings that maximize the chance that the exported file plays correctly on as many players and platforms as possible: timestamps start at zero, faststart is enabled for MP4/MOV, MP4/MOV metadata is not preserved, keyframe cut is used, and experimental FFmpeg flags are disabled.') });
+  }, [showHelpText]);
+
+  const onReencodeQualityHelpPress = useCallback(() => {
+    showHelpText({ text: i18n.t('Frame-accurate clips re-encode the beginning of each clip. "High" uses a low CRF, so the re-encoded part stays close to the copied part (larger files). "Balanced" uses a higher CRF for smaller files. "Match source bitrate" uses the old bitrate-based behavior.') });
   }, [showHelpText]);
 
   const onTracksHelpPress = useCallback(() => {
@@ -396,6 +442,62 @@ function ExportConfirm({
             </td>
             <td>
               {renderNoticeIcon(notices.specific['exportMode'], rightIconStyle) ?? <HelpIcon onClick={onExportModeHelpPress} />}
+            </td>
+          </tr>
+
+          {areWeCutting && (
+            <>
+              <tr>
+                <td>
+                  {t('Cut precision')}
+                  {renderNotice(notices.specific['smartCut'])}
+                </td>
+                <td>
+                  <Select
+                    value={enableSmartCut ? 'timing' : 'quality'}
+                    onChange={(e) => setEnableSmartCut(e.target.value === 'timing')}
+                    disabled={lossyMode != null}
+                    style={{ height: '1.8em', marginLeft: 5 }}
+                  >
+                    <option value="quality">{t('Prioritize quality (lossless)')}</option>
+                    <option value="timing">{t('Prioritize timing (frame-accurate)')}</option>
+                  </Select>
+                </td>
+                <td>
+                  {renderNoticeIcon(notices.specific['smartCut'], rightIconStyle) ?? <HelpIcon onClick={onCutPrecisionHelpPress} />}
+                </td>
+              </tr>
+
+              <tr>
+                <td colSpan={2} style={{ textAlign: 'left', fontSize: '.85em', color: 'var(--gray-11)' }}>
+                  {t(enableSmartCut
+                    ? 'The beginning of each clip is re-encoded so the cut lands on the exact frame; the rest is copied losslessly.'
+                    : 'Every clip is a bit-identical copy. Cuts start at the keyframe before the cut point, so they may include extra content.')}
+                </td>
+                <td />
+              </tr>
+
+              {enableSmartCut && (
+                <tr>
+                  <td colSpan={2} style={{ textAlign: 'left' }}>
+                    <SegmentCutInfoList infos={segmentCutInfos} analyzing={analyzingSegmentCutInfo} />
+                  </td>
+                  <td />
+                </tr>
+              )}
+            </>
+          )}
+
+          <tr>
+            <td>
+              {t('Maximize compatibility')}
+              {renderNotice(notices.specific['compatibility'])}
+            </td>
+            <td>
+              <Switch checked={maxCompatibility} onCheckedChange={setMaxCompatibility} />
+            </td>
+            <td>
+              {renderNoticeIcon(notices.specific['compatibility'], rightIconStyle) ?? <HelpIcon onClick={onMaxCompatibilityHelpPress} />}
             </td>
           </tr>
 
@@ -528,7 +630,7 @@ function ExportConfirm({
                       {t('Enable MOV Faststart?')}
                     </td>
                     <td>
-                      <Switch checked={movFastStart} onCheckedChange={toggleMovFastStart} />
+                      <Switch checked={effectiveExportSettings.movFastStart} disabled={maxCompatibility} onCheckedChange={toggleMovFastStart} />
                       {renderNotice(notices.specific['movFastStart'])}
                     </td>
                     <td>
@@ -542,7 +644,7 @@ function ExportConfirm({
                       {renderNotice(notices.specific['preserveMovData'])}
                     </td>
                     <td>
-                      <Switch checked={preserveMovData} onCheckedChange={togglePreserveMovData} />
+                      <Switch checked={effectiveExportSettings.preserveMovData} disabled={maxCompatibility} onCheckedChange={togglePreserveMovData} />
                     </td>
                     <td>
                       {renderNoticeIcon(notices.specific['preserveMovData'], rightIconStyle) ?? <HelpIcon onClick={onPreserveMovDataHelpPress} />}
@@ -607,57 +709,60 @@ function ExportConfirm({
                 </>
               )}
 
-              {areWeCutting && (
-                <>
-                  <AnimatedTr>
-                    <td>
-                      {t('Smart cut (experimental):')}
-                      {renderNotice(notices.specific['smartCut'])}
-                    </td>
-                    <td>
-                      <Switch checked={enableSmartCut} onCheckedChange={() => setEnableSmartCut((v) => !v)} />
-                    </td>
-                    <td>
-                      {renderNoticeIcon(notices.specific['smartCut'], rightIconStyle) ?? <HelpIcon onClick={onSmartCutHelpPress} />}
-                    </td>
-                  </AnimatedTr>
-
-                  {!isEncoding && (
-                    <AnimatedTr>
-                      <td>
-                        {t('Keyframe cut mode')}
-                        {renderNotice(notices.specific['cutMode'])}
-                      </td>
-                      <td>
-                        <Switch checked={keyframeCut} onCheckedChange={() => toggleKeyframeCut()} />
-                      </td>
-                      <td>
-                        {renderNoticeIcon(notices.specific['cutMode'], rightIconStyle) ?? <HelpIcon onClick={onKeyframeCutHelpPress} />}
-                      </td>
-                    </AnimatedTr>
-                  )}
-                </>
+              {areWeCutting && !isEncoding && (
+                <AnimatedTr>
+                  <td>
+                    {t('Keyframe cut mode')}
+                    {renderNotice(notices.specific['cutMode'])}
+                  </td>
+                  <td>
+                    <Switch checked={effectiveExportSettings.keyframeCut} disabled={maxCompatibility} onCheckedChange={() => toggleKeyframeCut()} />
+                  </td>
+                  <td>
+                    {renderNoticeIcon(notices.specific['cutMode'], rightIconStyle) ?? <HelpIcon onClick={onKeyframeCutHelpPress} />}
+                  </td>
+                </AnimatedTr>
               )}
 
 
               {isEncoding && (
-                <AnimatedTr>
-                  <td>
-                    {t('Smart cut auto detect bitrate')}
-                  </td>
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
-                      {encBitrate != null && (
-                        <>
-                          <TextInput value={encBitrate} onChange={handleEncBitrateChange} style={{ width: '4em', flexGrow: 0, marginRight: '.3em' }} />
-                          <span style={{ marginRight: '.3em' }}>{t('kbit/s')}</span>
-                        </>
-                      )}
-                      <span><Switch checked={encBitrate == null} onCheckedChange={handleEncBitrateToggle} /></span>
-                    </div>
-                  </td>
-                  <td />
-                </AnimatedTr>
+                <>
+                  <AnimatedTr>
+                    <td>
+                      {t('Re-encode quality')}
+                    </td>
+                    <td>
+                      <Select value={reencodeQuality} onChange={(e) => setReencodeQuality(e.target.value as ReencodeQuality)} style={{ height: 20, marginLeft: 5 }}>
+                        <option value={'high' satisfies ReencodeQuality}>{t('High (CRF, larger files)')}</option>
+                        <option value={'balanced' satisfies ReencodeQuality}>{t('Balanced (CRF)')}</option>
+                        <option value={'bitrate' satisfies ReencodeQuality}>{t('Match source bitrate')}</option>
+                      </Select>
+                    </td>
+                    <td>
+                      <HelpIcon onClick={onReencodeQualityHelpPress} />
+                    </td>
+                  </AnimatedTr>
+
+                  {reencodeQuality === 'bitrate' && (
+                    <AnimatedTr>
+                      <td>
+                        {t('Auto-detect re-encode bitrate')}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+                          {encBitrate != null && (
+                            <>
+                              <TextInput value={encBitrate} onChange={handleEncBitrateChange} style={{ width: '4em', flexGrow: 0, marginRight: '.3em' }} />
+                              <span style={{ marginRight: '.3em' }}>{t('kbit/s')}</span>
+                            </>
+                          )}
+                          <span><Switch checked={encBitrate == null} onCheckedChange={handleEncBitrateToggle} /></span>
+                        </div>
+                      </td>
+                      <td />
+                    </AnimatedTr>
+                  )}
+                </>
               )}
 
               {lossyMode != null && (
@@ -680,7 +785,7 @@ function ExportConfirm({
                     {renderNotice(notices.specific['avoidNegativeTs'])}
                   </td>
                   <td>
-                    <Select value={avoidNegativeTs} onChange={(e) => setAvoidNegativeTs(e.target.value as AvoidNegativeTs)} style={{ height: 20, marginLeft: 5 }}>
+                    <Select value={effectiveExportSettings.avoidNegativeTs} disabled={maxCompatibility} onChange={(e) => setAvoidNegativeTs(e.target.value as AvoidNegativeTs)} style={{ height: 20, marginLeft: 5 }}>
                       <option value={'auto' satisfies AvoidNegativeTs}>auto</option>
                       <option value={'make_zero' satisfies AvoidNegativeTs}>make_zero</option>
                       <option value={'make_non_negative' satisfies AvoidNegativeTs}>make_non_negative</option>
@@ -698,7 +803,7 @@ function ExportConfirm({
                   {t('"ffmpeg" experimental flag')}
                 </td>
                 <td>
-                  <Switch checked={ffmpegExperimental} onCheckedChange={setFfmpegExperimental} />
+                  <Switch checked={effectiveExportSettings.ffmpegExperimental} disabled={maxCompatibility} onCheckedChange={setFfmpegExperimental} />
                 </td>
                 <td>
                   <HelpIcon onClick={onFfmpegExperimentalHelpPress} />

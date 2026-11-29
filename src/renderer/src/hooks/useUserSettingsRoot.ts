@@ -153,6 +153,10 @@ export default function useUserSettingsRoot() {
   useEffect(() => safeSetConfig({ keyBindings }), [keyBindings]);
   const [enableSmartCut, setEnableSmartCut] = useState(safeGetConfigInitial('enableSmartCut'));
   useEffect(() => safeSetConfig({ enableSmartCut }), [enableSmartCut]);
+  const [maxCompatibility, setMaxCompatibility] = useState(safeGetConfigInitial('maxCompatibility'));
+  useEffect(() => safeSetConfig({ maxCompatibility }), [maxCompatibility]);
+  const [reencodeQuality, setReencodeQuality] = useState(safeGetConfigInitial('reencodeQuality'));
+  useEffect(() => safeSetConfig({ reencodeQuality }), [reencodeQuality]);
   const [customFfPath, setCustomFfPath] = useState(safeGetConfigInitial('customFfPath'));
   useEffect(() => safeSetConfig({ customFfPath }), [customFfPath]);
   const [storeProjectInWorkingDir, setStoreProjectInWorkingDir] = useState(safeGetConfigInitial('storeProjectInWorkingDir'));
@@ -304,6 +308,8 @@ export default function useUserSettingsRoot() {
     segmentsToChaptersOnly,
     keyBindings,
     enableSmartCut,
+    maxCompatibility,
+    reencodeQuality,
     customFfPath,
     storeProjectInWorkingDir,
     enableOverwriteOutput,
@@ -387,6 +393,8 @@ export default function useUserSettingsRoot() {
     setKeyBindings,
     resetKeyBindings,
     setEnableSmartCut,
+    setMaxCompatibility,
+    setReencodeQuality,
     setCustomFfPath,
     setStoreProjectInWorkingDir,
     setEnableOverwriteOutput,

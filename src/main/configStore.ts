@@ -106,6 +106,8 @@ const defaults: Config = {
   autoDeleteMergedSegments: true,
   segmentsToChaptersOnly: false,
   enableSmartCut: false,
+  maxCompatibility: false,
+  reencodeQuality: 'high',
   timecodeFormat: 'timecodeWithDecimalFraction',
   invertCutSegments: false,
   autoExportExtraStreams: true,

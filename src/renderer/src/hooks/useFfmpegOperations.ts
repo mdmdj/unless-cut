@@ -2,7 +2,6 @@ import { useCallback } from 'react';
 import sum from 'lodash/sum';
 import pMap from 'p-map';
 import invariant from 'tiny-invariant';
-import i18n from 'i18next';
 
 import { getSuffixedOutPath, transferTimestamps, getOutFileExtension, getOutDir, getHtml5ifiedPath, unlinkWithRetry, getFrameDuration, isMac, html5ifiedPrefix, html5dummySuffix, assertFileExists, decodeText, isExecaError, getStdioString } from '../util';
 import { isCuttingStart, isCuttingEnd, runFfmpegWithProgress, getFfCommandLine, getDuration, createChaptersFromSegments, readFileFfprobeMeta, getExperimentalArgs, getVideoTimescaleArgs, logStdoutStderr, runFfmpegConcat, RefuseOverwriteError, runFfmpeg } from '../ffmpeg';
@@ -10,13 +9,13 @@ import { flacEncodeArgs, getEffectiveAvoidNegativeTs, getKeyframeCutSeekCompensa
 import { needsSmartCut, getCodecParams } from '../smartcut';
 import { getGuaranteedSegments, isDurationValid } from '../segments';
 import type { FFprobeStream } from '../../../common/ffprobe';
-import type { AvoidNegativeTs, FfmpegHwAccel, Html5ifyMode, PreserveMetadata } from '../../../common/types';
+import type { AvoidNegativeTs, FfmpegHwAccel, Html5ifyMode, PreserveMetadata, ReencodeQuality } from '../../../common/types';
 import { deleteDispositionValue } from '../types';
 import type { AllFilesMeta, Chapter, CopyfileStreams, LiteFFprobeStream, ParamsByFile, SegmentToExport } from '../types';
 import type { LossyMode } from '../../../main';
-import { UserFacingError } from '../../errors';
 import mainApi from '../mainApi';
 import { formatFfmpegNumber, getFixChannelLayoutFilter, getHwaccelArgs, hasCustomChannelLayout } from '../../../common/util';
+import { getCrfForEncoder } from '../util/reencodeQuality';
 import { join, resolve, dirname, extname } from '../util/path';
 
 const { writeFile, mkdir, access, constants: { W_OK } } = window.require('node:fs/promises');
@@ -255,7 +254,7 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
 
   const losslessCutSingle = useCallback(async ({
     keyframeCut: ssBeforeInput, avoidNegativeTs, copyFileStreams, cutFrom, cutTo, chaptersPath, onProgress, outPath,
-    fileDuration, rotation, allFilesMeta, outFormat, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMovData, preserveChapters, movFastStart, paramsByFile, videoTimebase, detectedFps,
+    fileDuration, rotation, allFilesMeta, outFormat, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMovData, preserveChapters, movFastStart, paramsByFile, videoTimebase, detectedFps, maxVideoFrames,
   }: {
     keyframeCut: boolean,
     avoidNegativeTs: AvoidNegativeTs | undefined,
@@ -278,6 +277,8 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
     paramsByFile: ParamsByFile,
     videoTimebase?: number | undefined,
     detectedFps?: number,
+    /** When stream-copying with B-frames, `-t` also copies frames whose DTS is before the cut but whose PTS is after it. Limit the video to the intended frames. */
+    maxVideoFrames?: number | undefined,
   }) => {
     const frameDuration = getFrameDuration(detectedFps);
 
@@ -483,6 +484,8 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
 
       ...(shortestFlag ? ['-shortest'] : []),
 
+      ...(maxVideoFrames != null ? ['-frames:v', String(maxVideoFrames)] : []),
+
       ...getMovFlags({ outFormat, preserveMovData, movFastStart }),
       ...getMatroskaFlags(outFormat),
 
@@ -508,29 +511,37 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
   }, [appendFfmpegCommandLog, cutFromAdjustmentFrames, cutToAdjustmentFrames, filePath, getOutputPlaybackRateArgs, treatInputFileModifiedTimeAsStart, treatOutputFileModifiedTimeAsStart]);
 
   // inspired by https://gist.github.com/fernandoherreradelasheras/5eca67f4200f1a7cc8281747da08496e
-  const cutEncodeSmartPart = useCallback(async ({ cutFrom, cutTo, outPath, outFormat, videoCodec, videoBitrate, videoTimebase, allFilesMeta, copyFileStreams, videoStreamIndex, ffmpegExperimental, hasBFrames }: {
+  const cutEncodeSmartPart = useCallback(async ({ cutFrom, cutTo, outPath, outFormat, videoCodec, videoBitrate, crf, videoTimebase, allFilesMeta, copyFileStreams, videoStreamIndex, ffmpegExperimental, hasBFrames, maxVideoFrames }: {
     cutFrom: number,
     cutTo: number,
     outPath: string,
     outFormat: string,
     videoCodec: string,
-    videoBitrate: number,
+    videoBitrate: number | undefined,
+    crf: number | undefined,
     videoTimebase: number,
     allFilesMeta: AllFilesMeta,
     copyFileStreams: CopyfileStreams,
     videoStreamIndex: number,
     ffmpegExperimental: boolean,
     hasBFrames: number | undefined,
+    maxVideoFrames: number | undefined,
   }) => {
     invariant(filePath != null);
 
     function getVideoArgs({ streamIndex, outputIndex }: { streamIndex: number, outputIndex: number }) {
       if (streamIndex !== videoStreamIndex) return undefined;
 
-      const args = [
-        `-c:${outputIndex}`, videoCodec,
-        `-b:${outputIndex}`, String(videoBitrate),
-      ];
+      const args = [`-c:${outputIndex}`, videoCodec];
+
+      if (crf != null) {
+        args.push(`-crf:${outputIndex}`, String(crf));
+        // libvpx-vp9 needs an explicit zero bitrate for constant-quality mode.
+        if (videoCodec === 'vp9' || videoCodec === 'libvpx-vp9') args.push(`-b:${outputIndex}`, '0');
+      } else {
+        invariant(videoBitrate != null);
+        args.push(`-b:${outputIndex}`, String(videoBitrate));
+      }
 
       // seems like ffmpeg handles this itself well when encoding same source file
       // if (videoLevel != null) args.push(`-level:${outputIndex}`, videoLevel);
@@ -556,6 +567,10 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
       '-ss', '0', // If we don't do this, the output seems to start with an empty black after merging with the encoded part
       '-t', formatFfmpegNumber(cutTo - cutFrom),
 
+      // For a smart-cut head, `-t` spans up to the next keyframe (so copied audio stays continuous),
+      // while `-frames:v` makes sure the keyframe itself is left for the copied part.
+      ...(maxVideoFrames != null ? ['-frames:v', String(maxVideoFrames)] : []),
+
       ...mapStreamsArgs,
 
       // See https://github.com/mifi/lossless-cut/issues/170
@@ -575,7 +590,7 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
   }, [appendFfmpegCommandLog, filePath]);
 
   const cutMultiple = useCallback(async ({
-    outputDir, customOutDir, segments: segmentsIn, cutFileNames, fileDuration, rotation, detectedFps, onProgress: onTotalProgress, keyframeCut, copyFileStreams, allFilesMeta, outFormat, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMetadataOnMerge, preserveMovData, preserveChapters, movFastStart, avoidNegativeTs, paramsByFile, chapters,
+    outputDir, customOutDir, segments: segmentsIn, cutFileNames, fileDuration, rotation, detectedFps, onProgress: onTotalProgress, keyframeCut, copyFileStreams, allFilesMeta, outFormat, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMetadataOnMerge, preserveMovData, preserveChapters, movFastStart, avoidNegativeTs, paramsByFile, chapters, reencodeQuality,
   }: {
     outputDir: string,
     customOutDir: string | undefined,
@@ -599,6 +614,7 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
     avoidNegativeTs: AvoidNegativeTs | undefined,
     paramsByFile: ParamsByFile,
     chapters: Chapter[] | undefined,
+    reencodeQuality: ReencodeQuality,
   }) => {
     console.log('paramsByFile', paramsByFile);
 
@@ -648,10 +664,13 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
           return match ? [match] : [];
         });
 
-      const sourceCodecParams = await getCodecParams({ path: filePath, fileDuration, streams: streamsToCopyFromMainFile });
+      const sourceCodecParams = await getCodecParams({ path: filePath, fileDuration, streams: streamsToCopyFromMainFile, reencodeQuality });
       const { videoStream, videoTimebase } = sourceCodecParams;
 
       const videoCodec = lossyMode ? lossyMode.videoEncoder : sourceCodecParams.videoCodec;
+      const crf = lossyMode != null && reencodeQuality !== 'bitrate'
+        ? getCrfForEncoder({ encoder: lossyMode.videoEncoder, quality: reencodeQuality })
+        : sourceCodecParams.crf;
 
       const copyFileStreamsFiltered = [{
         path: filePath,
@@ -660,14 +679,13 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
       }];
 
       // eslint-disable-next-line no-shadow, unicorn-js/no-unnecessary-parameters -- TODO fix (new rule in @mifi/lint-config)
-      async function cutEncodeSmartPartWrapper({ cutFrom, cutTo, outPath }: { cutFrom: number, cutTo: number, outPath: string }) {
+      async function cutEncodeSmartPartWrapper({ cutFrom, cutTo, outPath, maxVideoFrames }: { cutFrom: number, cutTo: number, outPath: string, maxVideoFrames?: number | undefined }) {
         if (await shouldSkipExistingFile(outPath)) return;
         invariant(videoCodec != null);
-        invariant(sourceCodecParams.videoBitrate != null);
         invariant(sourceCodecParams.videoTimebase != null);
         invariant(filePath != null);
         invariant(outFormat != null);
-        await cutEncodeSmartPart({ cutFrom, cutTo, outPath, outFormat, videoCodec, videoBitrate: encCustomBitrate != null ? encCustomBitrate * 1000 : sourceCodecParams.videoBitrate, videoStreamIndex: videoStream.index, videoTimebase: sourceCodecParams.videoTimebase, allFilesMeta, copyFileStreams: copyFileStreamsFiltered, ffmpegExperimental, hasBFrames: sourceCodecParams.videoStream.has_b_frames });
+        await cutEncodeSmartPart({ cutFrom, cutTo, outPath, outFormat, videoCodec, videoBitrate: encCustomBitrate != null ? encCustomBitrate * 1000 : sourceCodecParams.videoBitrate, crf, videoStreamIndex: videoStream.index, videoTimebase: sourceCodecParams.videoTimebase, allFilesMeta, copyFileStreams: copyFileStreamsFiltered, ffmpegExperimental, hasBFrames: sourceCodecParams.videoStream.has_b_frames, maxVideoFrames });
       }
 
       // used when the final output file was produced by encoding or concat, because they don't transfer the timestamps of the segment
@@ -684,13 +702,26 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
         return cutEncodeWholePart();
       }
 
-      const { losslessCutFrom, segmentNeedsSmartCut } = await needsSmartCut({ path: filePath, desiredCutFrom, videoStream });
-      if (segmentNeedsSmartCut && !detectedFps) throw new UserFacingError(i18n.t('Smart cut is not possible when FPS is unknown'));
+      let smartCutInfo;
+      try {
+        smartCutInfo = await needsSmartCut({ path: filePath, desiredCutFrom, videoStream });
+      } catch (err) {
+        console.warn('Unable to analyze smart cut for this segment, encoding the whole segment instead', err);
+        return cutEncodeWholePart();
+      }
+      const { losslessCutFrom, segmentNeedsSmartCut } = smartCutInfo;
       console.log('Smart cut on video stream', videoStream.index);
+
+      // We need the FPS to avoid a duplicate frame when joining the encoded and copied parts.
+      // When it is unknown, fall back to encoding the whole segment (still frame-accurate, just slower).
+      if (segmentNeedsSmartCut && !detectedFps) {
+        console.warn('Smart cut is not possible when FPS is unknown, encoding the whole segment instead');
+        return cutEncodeWholePart();
+      }
 
       // If we are cutting within two keyframes, just encode the whole part and return that
       // See https://github.com/mifi/lossless-cut/pull/1267#issuecomment-1236381740
-      if (segmentNeedsSmartCut && losslessCutFrom > cutTo) {
+      if (segmentNeedsSmartCut && losslessCutFrom >= cutTo) {
         console.log('Segment is between two keyframes, cutting/encoding the whole segment', { desiredCutFrom, losslessCutFrom, cutTo });
         return cutEncodeWholePart();
       }
@@ -707,9 +738,19 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
         ? getSuffixedOutPath({ customOutDir, filePath, nameSuffix: `smartcut-segment-copy-${i}${ext}` })
         : finalOutPath;
 
+      // `-t` with stream copy limits by DTS, so B-frames can add a few frames past the end.
+      // Keep only the frames whose presentation time is before the cut.
+      let maxVideoFrames: number | undefined;
+      if (detectedFps != null && isCuttingEnd(cutTo, fileDuration)) {
+        const frameDuration = getFrameDuration(detectedFps);
+        const copyFrom = losslessCutFrom + (cutFromAdjustmentFrames * frameDuration);
+        const copyTo = cutTo + (cutToAdjustmentFrames * frameDuration);
+        maxVideoFrames = Math.max(1, Math.ceil(((copyTo - copyFrom) * detectedFps) - 0.001));
+      }
+
       // for smart cut we need to use keyframe cut here, and no avoid_negative_ts
       await losslessCutSingle({
-        cutFrom: losslessCutFrom, cutTo, chaptersPath, outPath: losslessPartOutPath, copyFileStreams: copyFileStreamsFiltered, keyframeCut: true, avoidNegativeTs: undefined, fileDuration, rotation, allFilesMeta, outFormat, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMovData, preserveChapters, movFastStart, paramsByFile, videoTimebase, onProgress,
+        cutFrom: losslessCutFrom, cutTo, chaptersPath, outPath: losslessPartOutPath, copyFileStreams: copyFileStreamsFiltered, keyframeCut: true, avoidNegativeTs: undefined, fileDuration, rotation, allFilesMeta, outFormat, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMovData, preserveChapters, movFastStart, paramsByFile, videoTimebase, onProgress, maxVideoFrames,
       });
 
       // We don't need to concat, just return the single cut file (we may need smart cut in other segments though)
@@ -721,12 +762,14 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
       const smartCutSegmentsToConcat = [smartCutEncodedPartOutPath, losslessPartOutPath];
 
       try {
-        const frameDuration = getFrameDuration(detectedFps);
-        // Subtract one frame so we don't end up with duplicates when concating, and make sure we don't create a 0 length segment
-        const encodeCutToSafe = Math.max(desiredCutFrom + frameDuration, losslessCutFrom - frameDuration);
+        // The head encode spans up to the next keyframe for audio continuity, but limits the video
+        // to the frames before that keyframe, which are then copied losslessly.
+        const headMaxVideoFrames = detectedFps != null
+          ? Math.max(1, Math.ceil((losslessCutFrom * detectedFps) - 0.001) - Math.ceil((desiredCutFrom * detectedFps) - 0.001))
+          : undefined;
 
-        console.log('Cutting/encoding smart part', { from: desiredCutFrom, to: encodeCutToSafe });
-        await cutEncodeSmartPartWrapper({ cutFrom: desiredCutFrom, cutTo: encodeCutToSafe, outPath: smartCutEncodedPartOutPath });
+        console.log('Cutting/encoding smart part', { from: desiredCutFrom, to: losslessCutFrom });
+        await cutEncodeSmartPartWrapper({ cutFrom: desiredCutFrom, cutTo: losslessCutFrom, outPath: smartCutEncodedPartOutPath, maxVideoFrames: headMaxVideoFrames });
 
         // need to re-read streams because indexes may have changed. Using main file as source of streams and metadata
         const { streams: streamsAfterCut } = await readFileFfprobeMeta(losslessPartOutPath);
@@ -745,7 +788,7 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
     } finally {
       if (chaptersPath) await tryDeleteFiles([chaptersPath]);
     }
-  }, [shouldSkipExistingFile, isEncoding, filePath, lossyMode, losslessCutSingle, cutEncodeSmartPart, encCustomBitrate, concatFiles, treatInputFileModifiedTimeAsStart, treatOutputFileModifiedTimeAsStart]);
+  }, [shouldSkipExistingFile, isEncoding, filePath, lossyMode, losslessCutSingle, cutEncodeSmartPart, encCustomBitrate, concatFiles, treatInputFileModifiedTimeAsStart, treatOutputFileModifiedTimeAsStart, cutFromAdjustmentFrames, cutToAdjustmentFrames]);
 
   const concatCutSegments = useCallback(async ({ customOutDir, outFormat, segmentPaths, ffmpegExperimental, onProgress, preserveMovData, movFastStart, chapterNames, preserveMetadataOnMerge, mergedOutFilePath }: {
     customOutDir: string | undefined,

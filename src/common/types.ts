@@ -37,6 +37,9 @@ export type TimecodeFormat = z.infer<typeof timecodeFormatSchema>;
 export const avoidNegativeTsSchema = z.enum(['make_zero', 'auto', 'make_non_negative', 'disabled']);
 export type AvoidNegativeTs = z.infer<typeof avoidNegativeTsSchema>;
 
+export const reencodeQualitySchema = z.enum(['high', 'balanced', 'bitrate']);
+export type ReencodeQuality = z.infer<typeof reencodeQualitySchema>;
+
 export const modifierKeySchema = z.enum(['ctrl', 'shift', 'alt', 'meta']);
 export type ModifierKey = z.infer<typeof modifierKeySchema>;
 
@@ -58,6 +61,8 @@ export const configSchema = z.object({
   autoDeleteMergedSegments: z.boolean(),
   segmentsToChaptersOnly: z.boolean(),
   enableSmartCut: z.boolean(),
+  maxCompatibility: z.boolean(),
+  reencodeQuality: reencodeQualitySchema,
   timecodeFormat: timecodeFormatSchema,
   invertCutSegments: z.boolean(),
   autoExportExtraStreams: z.boolean(),
