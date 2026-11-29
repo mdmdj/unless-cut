@@ -1,5 +1,10 @@
 # Documentation
 
+> [!NOTE]
+> These docs are inherited from [LosslessCut](https://github.com/mifi/lossless-cut). UnlessCut is an unofficial fork
+> and is not supported by the LosslessCut author. See [FORK.md](../FORK.md) for this fork's changes, and the
+> official docs at <https://losslesscut.app/docs> for the authoritative version.
+
 Please read the documentation before creating an issue. Thank you 🙏
 
 ## FAQ

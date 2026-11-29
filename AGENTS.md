@@ -18,13 +18,15 @@ If a commit adds a visual or especially interesting feature (one that's easy to 
 
 ## Features list
 
-[`docs/features.md`](docs/features.md) is the full list of features and example use cases (https://losslesscut.app/docs/features). When a commit adds a user-visible feature, or changes or removes one, update it in the same commit, in the matching section. The README (`## Features`) and the homepage (`features` in `website/src/components/Home.tsx`) only show the same 9 highlights: if the new feature is one of the most important for new users, suggest to the user whether it should replace one of them, and keep the two in sync. When adding a language to `langNames` (`src/common/i18n.ts`), update the language count in `docs/features.md` and on the homepage.
+[`docs/features.md`](docs/features.md) is the full list of features and example use cases (https://losslesscut.app/docs/features). When a commit adds a user-visible feature, or changes or removes one, update it in the same commit, in the matching section. The README (`## Features`) shows only highlights; in this fork the website is a placeholder, so there is no homepage feature list to keep in sync. When adding a language to `langNames` (`src/common/i18n.ts`), update the language count in `docs/features.md`.
 
 ## FFmpeg
 
 Only the bundled FFmpeg version (`script/downloadFfmpeg.ts`) is supported. Don't add or keep code for compatibility with older FFmpeg versions (e.g. old option names or log formats). When upgrading FFmpeg, remove such code.
 
 ## Releasing
+
+The following describes upstream LosslessCut's release process and does not apply to this fork: UnlessCut publishes no binaries and has no store releases.
 
 When helping with a release, follow [RELEASING.md](./RELEASING.md), including the sections written for agents (store release notes, release announcement).
 

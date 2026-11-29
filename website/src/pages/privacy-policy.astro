@@ -1,18 +1,20 @@
 ---
-// The privacy policy, in the same layout as the docs (but without the docs navigation).
-import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-
-import { Content, getHeadings } from '../legal/privacy-policy.md';
+const title = 'UnlessCut privacy policy';
 ---
 
-<StarlightPage
-  frontmatter={{
-    title: 'Privacy policy',
-    description: 'What LosslessCut and losslesscut.app store and send: no tracking, accounts or ads, and your files never leave your computer.',
-    editUrl: false,
-  }}
-  hasSidebar={false}
-  headings={getHeadings()}
->
-  <Content />
-</StarlightPage>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{title}</title>
+</head>
+<body>
+  <main>
+    <h1>Privacy policy</h1>
+    <p>UnlessCut is an unofficial fork of LosslessCut and adds no analytics, accounts, ads or tracking of its own.</p>
+    <p>The app is inherited from LosslessCut. For how the inherited app handles data, see the <a href="https://losslesscut.app/privacy-policy">official LosslessCut privacy policy</a>. Unlike upstream, this fork does not fetch the promotional config from <code>mifi.no</code>, and its update check is disabled.</p>
+    <p>Issues and support for this fork go through <a href="https://github.com/mdmdj/unless-cut/issues">GitHub</a>.</p>
+  </main>
+</body>
+</html>

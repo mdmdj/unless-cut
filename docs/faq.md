@@ -1,5 +1,9 @@
 # FAQ
 
+> [!NOTE]
+> This FAQ is inherited from LosslessCut. UnlessCut is an unofficial fork and is not supported by the LosslessCut
+> author. See [FORK.md](../FORK.md) and the official FAQ at <https://losslesscut.app/docs/faq>.
+
 Frequently asked questions. See also [🤔 Troubleshooting](troubleshooting.md) and the [📝 Recipe cookbook](recipes.md).
 
 ## General
@@ -16,7 +20,7 @@ Yes, if you get it from an [official source](#can-i-download-losslesscut-from-ot
 
 ### Can I download LosslessCut from other websites or package managers?
 
-Only the [official sources](../README.md#download) (losslesscut.app, GitHub and the app stores) are maintained by me. Downloading LosslessCut from other sources, such as other websites or package managers like WinGet or Homebrew, is entirely at your own risk, because they are not maintained or vetted by me. See also [Unofficial versions](installation.md#unofficial-versions).
+Only the [official sources](https://github.com/mifi/lossless-cut#download) (losslesscut.app, GitHub and the app stores) are maintained by me. Downloading LosslessCut from other sources, such as other websites or package managers like WinGet or Homebrew, is entirely at your own risk, because they are not maintained or vetted by me. See also [Unofficial versions](installation.md#unofficial-versions).
 
 ### Which operating systems does it run on?
 

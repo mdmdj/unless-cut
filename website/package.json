@@ -1,10 +1,10 @@
 {
-  "name": "losslesscut-website",
+  "name": "unlesscut-website",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build && node scripts/appLinks.ts",
+    "build": "astro build",
     "preview": "astro preview",
     "check": "astro check"
   },

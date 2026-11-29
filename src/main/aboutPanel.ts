@@ -6,16 +6,20 @@ import { t } from 'i18next';
 import { appName, copyrightYear } from './common.js';
 import { isLinux } from './util.js';
 import isStoreBuild from './isStoreBuild.js';
-import { githubUrl, homepageUrl } from '../common/constants.js';
+import { githubUrl } from '../common/links.js';
+import { upstreamUrl } from '../common/constants.js';
 
 
 export function getAboutPanelOptions() {
   const appVersion = app.getVersion();
 
   const aboutPanelLines = [
-    isStoreBuild ? homepageUrl : githubUrl,
+    githubUrl,
     '',
-    `${t('Copyright')} © 2016-${copyrightYear} Mikael Finstad ❤️ 🇳🇴`,
+    `${t('Unofficial fork of LosslessCut')}: ${upstreamUrl}`,
+    '',
+    `${t('Copyright')} © 2026 Michael DeMarti`,
+    `${t('Based on LosslessCut')} © 2016-${copyrightYear} Mikael Finstad ❤️ 🇳🇴`,
   ];
 
   const aboutPanelOptions: AboutPanelOptionsOptions = {

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop">
+  <id>dj.mdm.unlesscut</id>
+  <developer id="dj.mdm">
+    <name>Michael DeMarti</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0</project_license>
+  <name>UnlessCut</name>
+  <summary>Losslessly trim audio and video</summary>
+  <description>
+    <p>UnlessCut is an unofficial fork of LosslessCut, a simple and ultra fast cross platform tool for lossless trimming/cutting of video and audio files. It is not affiliated with or supported by the LosslessCut author.</p>
+    <p>This fork adds frame-accurate (hybrid) cutting presets, a maximize-compatibility mode, CRF re-encode quality, and correct clipping and re-timing of text subtitles when cutting and merging.</p>
+  </description>
+  <launchable type="desktop-id">dj.mdm.unlesscut.desktop</launchable>
+  <url type="homepage">https://github.com/mdmdj/unless-cut</url>
+  <url type="bugtracker">https://github.com/mdmdj/unless-cut/issues</url>
+</component>

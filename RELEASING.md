@@ -1,8 +1,12 @@
 # Releasing
 
+> [!WARNING]
+> This document describes upstream LosslessCut's release process and does **not** apply to UnlessCut. This fork
+> currently publishes no binaries and has no store releases; the build/release and store workflows have been removed.
+
 Overview, in order:
 
-0. Consider the [Maintenance chores](./CONTRIBUTING.md#maintenance-chores) first.
+0. Consider the [upstream maintenance chores](https://github.com/mifi/lossless-cut/blob/master/CONTRIBUTING.md#maintenance-chores) first.
 1. [Prepare and build new version](#prepare-and-build-new-version): release notes, version bump, tag.
 2. [Release built version](#release-built-version): check the draft, then publish it on GitHub.
 3. [After releasing in GitHub](#after-releasing-in-github): snap, [release announcement](#release-announcement).

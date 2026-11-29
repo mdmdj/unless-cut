@@ -82,12 +82,6 @@ const srcMacIcon = 'src/renderer/src/icon-mac.svg';
 // Linux:
 await svg2png(srcIcon, 'icon-build/app-512.png', 512, 512);
 
-// Windows Store
-await svg2png(srcIcon, 'build-resources/appx/StoreLogo.png', 50, 50);
-await svg2png(srcIcon, 'build-resources/appx/Square150x150Logo.png', 300, 300);
-await svg2png(srcIcon, 'build-resources/appx/Square44x44Logo.png', 44, 44);
-await svg2png(srcIcon, 'build-resources/appx/Wide310x150Logo.png', 620, 300);
-
 // MacOS:
 // https://github.com/mifi/lossless-cut/issues/1820
 await writeFile('icon-build/app.icns', makeIcns(await renderSquarePngs(srcMacIcon, [512, 1024])));
