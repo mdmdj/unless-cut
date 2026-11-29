@@ -16,7 +16,7 @@ node_modules
 /build-resources
 /notes
 /ffmpeg
-+/mpv
+/mpv
 /app*.log
 /main-ts-dist
 /preload-ts-dist
