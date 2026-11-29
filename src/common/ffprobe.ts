@@ -367,6 +367,12 @@ export interface FFprobeStream {
   tags?: FFprobeStreamTags
 }
 
+/** Whether the stream is HDR (PQ or HLG transfer), which needs tone mapping for SDR playback. */
+export function isHdrVideoStream(stream: Pick<FFprobeStream, 'color_transfer'>) {
+  const transfer = stream.color_transfer?.toLowerCase();
+  return transfer === 'smpte2084' || transfer === 'arib-std-b67';
+}
+
 /** The "tags" field on an FFprobe response chapter object */
 export interface FFprobeChapterTags {
   /** The chapter title */

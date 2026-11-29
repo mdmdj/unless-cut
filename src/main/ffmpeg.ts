@@ -558,7 +558,7 @@ export async function getDuration(filePath: string) {
 const enableLog = false;
 const encode = true;
 
-export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams, seekTo, size, fps, rotate, forceColorspace, ffmpegHwaccel }: {
+export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams, seekTo, size, fps, rotate, forceColorspace, ffmpegHwaccel, isHdr }: {
   path: string,
   videoStreamIndex?: number | undefined,
   audioStreams: AudioStreamInfo[],
@@ -568,6 +568,7 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
   rotate: number | undefined,
   forceColorspace?: boolean | undefined,
   ffmpegHwaccel: FfmpegHwAccel,
+  isHdr?: boolean | undefined,
 }) {
   function getFilters() {
     const graph: string[] = [];
@@ -583,6 +584,20 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
         const scaleFilterOptions: string[] = [];
 
         if (size != null) scaleFilterOptions.push(`${size}:${size}:flags=lanczos:force_original_aspect_ratio=decrease:force_divisible_by=2`);
+
+        if (isHdr) {
+          // HDR (PQ/HLG) must be tone-mapped to SDR, not just relabeled as bt709, or it looks washed out.
+          return [
+            ...(size != null ? [`scale=${scaleFilterOptions.join(':')}:in_color_matrix=auto:in_range=auto`] : []),
+            'zscale=t=linear:npl=100',
+            'format=gbrpf32le',
+            'zscale=p=bt709',
+            'tonemap=hable:desat=0',
+            'zscale=t=bt709:m=bt709:r=tv',
+            'format=yuv420p',
+          ];
+        }
+
         scaleFilterOptions.push('in_color_matrix=auto:in_range=auto:out_color_matrix=bt709:out_range=tv');
 
         if (scaleFilterOptions.length === 0) return [];
@@ -604,7 +619,7 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
         // https://www.reddit.com/r/ffmpeg/comments/1noakxm/swscaler_says_unsupported_input/
         // https://www.reddit.com/r/ffmpeg/comments/1pfme4p/swscaler_unsupported_input_again/
         // https://www.reddit.com/r/ffmpeg/comments/1j7k3vg/colorspace_issues_when_extracting_frames/
-        ...(forceColorspace ? ['colorspace=iall=bt709:all=bt709'] : []),
+        ...(forceColorspace && !isHdr ? ['colorspace=iall=bt709:all=bt709'] : []),
 
         // After much testing, swscaler (scale filter) seems to be the fastest way to convert color spaces
         ...getScaleFilter(),
