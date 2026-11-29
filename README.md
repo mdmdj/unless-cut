@@ -11,7 +11,7 @@
 
 UnlessCut is an unofficial fork of LosslessCut, the swiss army knife of lossless video/audio editing. The name is a reminder that cutting is lossless **unless** you need frame accuracy, or other conveniences in which case UnlessCut will try to make minimal compromises as needed for your convenience.
 
-This fork focuses on frame-accurate (hybrid) cutting and correct subtitle handling. It is not published as a binary yet; build and run it from source (see [Running from source](#running-from-source)).
+This fork focuses on frame-accurate (hybrid) cutting and correct subtitle handling. There are no published binary releases yet; build and run it from source (see [Running from source](#running-from-source)), or make a local Windows zip with `yarn pack-win`.
 
 ## What this fork adds
 

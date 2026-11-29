@@ -18,7 +18,7 @@ It is not affiliated with, endorsed by, or supported by the LosslessCut author. 
 - Correct clipping and re-timing of text subtitles when cutting and merging.
 - Fixes for smart-cut join frame loss and B-frame tail overshoot.
 - Rebranding: app name and identifiers (`dj.mdm.unlesscut`), icon references, links, About panel, and translated UI strings.
-- Binary packaging and release automation, app-store targets, and the upstream website/publishing workflows are disabled.
+- Release automation, app-store targets, and the upstream website/publishing workflows are disabled. Local packaging is available via `yarn pack-win`.
 - The app no longer fetches the upstream promotional config from `mifi.no`, and update checks are disabled until this fork publishes releases.
 
 ## Versioning
