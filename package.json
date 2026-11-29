@@ -18,6 +18,7 @@
     "download-ffmpeg-linux-arm64": "node script/downloadFfmpeg.ts linux-arm64",
     "download-ffmpeg-win32-x64": "node script/downloadFfmpeg.ts win32-x64",
     "download-ffmpeg-win32-arm64": "node script/downloadFfmpeg.ts win32-arm64",
+    "download-mpv-win32-x64": "node script/downloadMpv.ts win32-x64",
     "build": "yarn generate-icon && electron-vite build",
     "tsc": "tsc --build",
     "test": "vitest",
@@ -335,6 +336,10 @@
       "extraResources": [
         {
           "from": "ffmpeg/win32-${arch}/lib",
+          "to": "."
+        },
+        {
+          "from": "mpv/win32-x64",
           "to": "."
         }
       ],
