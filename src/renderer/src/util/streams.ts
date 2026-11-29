@@ -2,6 +2,7 @@ import invariant from 'tiny-invariant';
 import type { FFprobeStream, FFprobeStreamDisposition } from '../../../common/ffprobe';
 import type { AvoidNegativeTs } from '../../../common/types';
 import type { AllFilesMeta, BsfAspectRatioParams, BsfCropParams, ChromiumHTMLAudioElement, ChromiumHTMLVideoElement, CopyfileStreams, FileParams, LiteFFprobeStream, StreamParams } from '../types';
+import { deleteDispositionValue } from '../types';
 import type { FileStream } from '../ffmpeg';
 
 
@@ -104,6 +105,20 @@ export function getActiveDisposition(disposition: FFprobeStreamDisposition | und
   const existingActiveDispositionEntry = Object.entries(disposition).find(([, value]) => value === 1);
   if (!existingActiveDispositionEntry) return undefined;
   return existingActiveDispositionEntry[0]; // return the key
+}
+
+export function getDispositionArg({ disposition, streamDisposition }: {
+  disposition: StreamParams['disposition'] | undefined,
+  streamDisposition: FFprobeStreamDisposition | undefined,
+}) {
+  if (disposition === deleteDispositionValue) return '0';
+  if (disposition != null) return disposition;
+
+  // FFmpeg's -disposition expects multiple flags separated with "+", not ","
+  const flags = Object.entries(streamDisposition ?? {})
+    .filter(([, value]) => value === 1)
+    .map(([key]) => key);
+  return flags.length > 0 ? flags.join('+') : '0';
 }
 
 export const isMov = (format: string | undefined) => format != null && ['ismv', 'ipod', 'mp4', 'mov'].includes(format);

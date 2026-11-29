@@ -4,7 +4,7 @@
   "desktopName": "dj.mdm.unlesscut.desktop",
   "description": "Unofficial LosslessCut fork: the swiss army knife of lossless video/audio editing",
   "copyright": "Copyright © 2026 ${author}",
-  "version": "3.70.3-u1.0",
+  "version": "3.70.3-u1.1",
   "main": "./out/main/index.js",
   "homepage": "./",
   "type": "module",

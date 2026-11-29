@@ -1,8 +1,9 @@
 import { test, expect } from 'vitest';
 
-import { getEffectiveAvoidNegativeTs, getKeyframeCutSeekCompensation, getMapStreamsArgs, getStreamIdsToCopy, isCopyingOnlyAudioStreams, hasFileEdits, hasStreamEdits } from './streams';
+import { getEffectiveAvoidNegativeTs, getKeyframeCutSeekCompensation, getMapStreamsArgs, getStreamIdsToCopy, isCopyingOnlyAudioStreams, hasFileEdits, hasStreamEdits, getDispositionArg } from './streams';
 import type { FFprobeStreamDisposition } from '../../../common/ffprobe';
 import type { LiteFFprobeStream } from '../types';
+import { deleteDispositionValue } from '../types';
 
 
 const makeDisposition = (override?: Partial<FFprobeStreamDisposition>): FFprobeStreamDisposition => ({
@@ -94,6 +95,14 @@ test('getMapStreamsArgs, subtitles to matroska', () => {
   })).toStrictEqual([
     '-map', '0:0', '-c:0', 'srt',
   ]);
+});
+
+test('getDispositionArg', () => {
+  expect(getDispositionArg({ disposition: undefined, streamDisposition: makeDisposition({ default: 1, dub: 1 }) })).toBe('default+dub');
+  expect(getDispositionArg({ disposition: undefined, streamDisposition: makeDisposition({ forced: 1 }) })).toBe('forced');
+  expect(getDispositionArg({ disposition: undefined, streamDisposition: makeDisposition() })).toBe('0');
+  expect(getDispositionArg({ disposition: 'comment', streamDisposition: makeDisposition({ default: 1 }) })).toBe('comment');
+  expect(getDispositionArg({ disposition: deleteDispositionValue, streamDisposition: makeDisposition({ default: 1 }) })).toBe('0');
 });
 
 test('getMapStreamsArgs, disposition', () => {

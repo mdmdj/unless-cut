@@ -7,8 +7,7 @@ import { clipCuesToWindow, shiftCues, sortCues } from './util/subtitleCues';
 import type { SubtitleCue } from './util/subtitleCues';
 import { formatAss, parseAss } from './util/assSubtitles';
 import type { AssEvent, AssFile } from './util/assSubtitles';
-import { isMov } from './util/streams';
-import { deleteDispositionValue } from './types';
+import { isMov, getDispositionArg } from './util/streams';
 import type { AllFilesMeta, CopyfileStreams, LiteFFprobeStream, ParamsByFile, StreamParams } from './types';
 import { dirname, join, parse as parsePath } from './util/path';
 
@@ -154,17 +153,6 @@ function getSubtitleMuxCodec({ outFormat, kind }: { outFormat: string | undefine
   if (outFormat === 'webm') return 'webvtt';
   if (matroskaFormats.has(outFormat)) return kind === 'ass' ? 'ass' : 'srt';
   return undefined;
-}
-
-function getDispositionArg(track: SubtitleTrack) {
-  const { disposition } = track.params ?? {};
-  if (disposition === deleteDispositionValue) return '0';
-  if (disposition != null) return disposition;
-
-  const flags = Object.entries(track.stream.disposition ?? {})
-    .filter(([, value]) => value === 1)
-    .map(([key]) => key);
-  return flags.length > 0 ? flags.join(',') : '0';
 }
 
 function getAssEventsForSegments({ file, segments, offset }: {
@@ -361,7 +349,7 @@ async function muxSubtitles({ outputPath, outFormat, trackFiles, movFastStart, p
     const customMetadata = track.params?.metadata ?? {};
     for (const [key, value] of Object.entries(customMetadata)) addMetadata(key, value);
 
-    args.push(`-disposition:${globalIndex}`, getDispositionArg(track));
+    args.push(`-disposition:${globalIndex}`, getDispositionArg({ disposition: track.params?.disposition, streamDisposition: track.stream.disposition }));
   });
 
   if (isMov(outFormat)) {
