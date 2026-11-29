@@ -11,6 +11,7 @@ import { app, clipboard, ClipboardItem, nativeImage } from 'electron';
 
 import { platform, arch, isWindows, isLinux } from './util.js';
 import type { AudioStreamInfo, CaptureFormat, FfmpegHwAccel } from '../common/types.js';
+import type { CompatVideoEncoder, HdrPlaybackMode } from '../common/compatPlayback.js';
 import type { FFprobeFormat } from '../common/ffprobe.js';
 import isDev from './isDev.js';
 import logger from './logger.js';
@@ -558,7 +559,7 @@ export async function getDuration(filePath: string) {
 const enableLog = false;
 const encode = true;
 
-export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams, seekTo, size, fps, rotate, forceColorspace, ffmpegHwaccel, isHdr }: {
+export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams, seekTo, size, fps, rotate, forceColorspace, ffmpegHwaccel, hdrMode, videoEncoder, colorTransfer }: {
   path: string,
   videoStreamIndex?: number | undefined,
   audioStreams: AudioStreamInfo[],
@@ -568,7 +569,9 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
   rotate: number | undefined,
   forceColorspace?: boolean | undefined,
   ffmpegHwaccel: FfmpegHwAccel,
-  isHdr?: boolean | undefined,
+  hdrMode?: HdrPlaybackMode | undefined,
+  videoEncoder?: CompatVideoEncoder | undefined,
+  colorTransfer?: string | undefined,
 }) {
   function getFilters() {
     const graph: string[] = [];
@@ -585,7 +588,7 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
 
         if (size != null) scaleFilterOptions.push(`${size}:${size}:flags=lanczos:force_original_aspect_ratio=decrease:force_divisible_by=2`);
 
-        if (isHdr) {
+        if (hdrMode === 'toneMap') {
           // HDR (PQ/HLG) must be tone-mapped to SDR, not just relabeled as bt709, or it looks washed out.
           return [
             ...(size != null ? [`scale=${scaleFilterOptions.join(':')}:in_color_matrix=auto:in_range=auto`] : []),
@@ -595,6 +598,15 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
             'tonemap=hable:desat=0',
             'zscale=t=bt709:m=bt709:r=tv',
             'format=yuv420p',
+          ];
+        }
+
+        if (hdrMode === 'passthrough') {
+          // Keep the HDR transfer/primaries and 10-bit samples; the MSE codec and MP4 color
+          // metadata below tell Chromium what this is.
+          return [
+            ...(size != null ? [`scale=${scaleFilterOptions.join(':')}:in_color_matrix=auto:in_range=auto`] : []),
+            'format=yuv420p10le',
           ];
         }
 
@@ -619,7 +631,7 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
         // https://www.reddit.com/r/ffmpeg/comments/1noakxm/swscaler_says_unsupported_input/
         // https://www.reddit.com/r/ffmpeg/comments/1pfme4p/swscaler_unsupported_input_again/
         // https://www.reddit.com/r/ffmpeg/comments/1j7k3vg/colorspace_issues_when_extracting_frames/
-        ...(forceColorspace && !isHdr ? ['colorspace=iall=bt709:all=bt709'] : []),
+        ...(forceColorspace && hdrMode == null ? ['colorspace=iall=bt709:all=bt709'] : []),
 
         // After much testing, swscaler (scale filter) seems to be the fastest way to convert color spaces
         ...getScaleFilter(),
@@ -639,7 +651,7 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
         // https://superuser.com/questions/1732301/convert-10bit-hdr-video-to-8bit-frames/1732684#1732684
 
         // finally, convert to most compatible pixel format:
-        'format=yuv420p',
+        ...(hdrMode !== 'passthrough' ? ['format=yuv420p'] : []),
       );
 
       const videoFiltersStr = videoFilters.length > 0 ? videoFilters.join(',') : 'null';
@@ -671,9 +683,26 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
     return ['-filter_complex', graph.join(';')];
   }
 
-  const videoEncodeArgs = [
-    'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '10',
-  ];
+  const videoEncodeArgs = (() => {
+    if (videoEncoder === 'libx265') {
+      return ['libx265', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '12', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1'];
+    }
+    if (videoEncoder === 'libsvtav1') {
+      return ['libsvtav1', '-preset', '10', '-crf', '35', '-pix_fmt', 'yuv420p10le', '-tag:v', 'av01'];
+    }
+    return ['libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '10'];
+  })();
+
+  // H.273 transfer characteristics: 16 = PQ (SMPTE ST 2084), 18 = HLG.
+  const transferCharacteristics = colorTransfer === 'arib-std-b67' ? 18 : 16;
+  const hdrMetadataArgs = hdrMode === 'passthrough' ? [
+    '-color_primaries', 'bt2020',
+    '-color_trc', colorTransfer ?? 'smpte2084',
+    '-colorspace', 'bt2020nc',
+    '-color_range', 'tv',
+    ...(videoEncoder === 'libx265' ? ['-bsf:v', `hevc_metadata=colour_primaries=9:transfer_characteristics=${transferCharacteristics}:matrix_coefficients=9`] : []),
+    ...(videoEncoder === 'libsvtav1' ? ['-bsf:v', `av1_metadata=color_primaries=9:transfer_characteristics=${transferCharacteristics}:matrix_coefficients=9`] : []),
+  ] : [];
 
   // const videoEncodeArgs = ['h264_videotoolbox', '-b:v', '5M']
 
@@ -719,6 +748,8 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
         '-map', '[audio]',
         '-ac', '2', '-c:a', 'aac', '-b:a', '128k',
       ] : ['-an']),
+
+      ...(hdrMode === 'passthrough' ? hdrMetadataArgs : []),
 
       // May alternatively use webm/vp8 https://stackoverflow.com/questions/24152810/encoding-ffmpeg-to-mpeg-dash-or-webm-with-keyframe-clusters-for-mediasource
     ] : [

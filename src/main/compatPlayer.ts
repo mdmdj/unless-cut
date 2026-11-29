@@ -9,11 +9,15 @@ export function createMediaSourceStream(params: Parameters<typeof createMediaSou
 
   const abort = () => abortController.abort();
 
-  async function attemptCreateProcess({ forceColorspace }: { forceColorspace?: boolean } = {}) {
+  async function attemptCreateProcess({ forceColorspace, forceSdr }: { forceColorspace?: boolean, forceSdr?: boolean } = {}) {
     const { videoStreamIndex, audioStreams, seekTo } = params;
 
-    logger.info('Starting preview process', { videoStreamIndex, audioStreams, seekTo });
-    const process = createMediaSourceProcess({ ...params, forceColorspace });
+    logger.info('Starting preview process', { videoStreamIndex, audioStreams, seekTo, hdrMode: params.hdrMode, forceSdr });
+    const process = createMediaSourceProcess({
+      ...params,
+      forceColorspace,
+      ...(forceSdr && { hdrMode: 'toneMap' as const, videoEncoder: 'libx264' as const }),
+    });
 
     // eslint-disable-next-line unicorn/prefer-add-event-listener
     abortController.signal.onabort = () => {
@@ -101,6 +105,21 @@ export function createMediaSourceStream(params: Parameters<typeof createMediaSou
         if (abortController.signal.aborted) {
           return undefined;
         }
+
+        // If experimental HDR passthrough cannot start (e.g. missing encoder/support), fall back to SDR tone mapping.
+        if (params.hdrMode === 'passthrough') {
+          logger.warn('HDR preview failed, retrying with SDR tone mapping');
+          try {
+            return await attemptCreateProcess({ forceSdr: true });
+          } catch (err2) {
+            if (abortController.signal.aborted) {
+              return undefined;
+            }
+            logger.warn('SDR preview after failed HDR preview error', err2 instanceof Error ? err2.message : err2);
+            return undefined;
+          }
+        }
+
         if (err instanceof ExecaError && /^\[swscaler[^\]]+\]\s+Unsupported input/gm.test((err as ExecaError<{ buffer: { stdout: false, stderr: true }, encoding: 'utf8' }>).stderr)) {
           logger.warn('Media source process failed due to unsupported colorspace, retrying with forced colorspace conversion');
 

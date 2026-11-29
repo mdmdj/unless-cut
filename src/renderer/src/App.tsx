@@ -108,6 +108,9 @@ import { goToTimecodeDirectArgsSchema } from './types';
 import type { CaptureFormat, KeyboardAction, ApiActionRequest } from '../../common/types.js';
 import { openFilesActionArgsSchema } from '../../common/types.js';
 import type { FFprobeChapter, FFprobeStream } from '../../common/ffprobe.js';
+import { isHdrVideoStream } from '../../common/ffprobe.js';
+import { getHdrCompatVideoCodec } from '../../common/compatPlayback.js';
+import type { HdrPreviewMode } from '../../common/compatPlayback.js';
 import { parseFfprobeDuration } from '../../common/util.js';
 
 import useLoading from './hooks/useLoading';
@@ -186,6 +189,7 @@ function App() {
   const [editingSegmentTagsSegmentIndex, setEditingSegmentTagsSegmentIndex] = useState<number>();
   const [editingSegmentTags, setEditingSegmentTags] = useState<SegmentTags>();
   const [mediaSourceQuality, setMediaSourceQuality] = useState(0);
+  const [hdrPreviewMode, setHdrPreviewMode] = useState<HdrPreviewMode>('hdr');
   const [encBitrate, setEncBitrate] = useState<number | undefined>();
   const [exportCount, setExportCount] = useState(0);
   const [maxKeyframes, setMaxKeyframes] = useState(10000);
@@ -641,6 +645,15 @@ function App() {
     || usingDummyVideo;
 
   const compatPlayerEnabled = (compatPlayerRequired || compatPlayerWanted) && (activeVideoStream != null || activeAudioStreams.length > 0);
+
+  const hdrCompatCodec = useMemo(() => {
+    if (activeVideoStream == null || !isHdrVideoStream(activeVideoStream)) return undefined;
+    return getHdrCompatVideoCodec({
+      videoStream: activeVideoStream,
+      hasAudio: activeAudioStreams.length > 0,
+      isTypeSupported: (mimeType) => MediaSource.isTypeSupported(mimeType),
+    });
+  }, [activeAudioStreams.length, activeVideoStream]);
 
   useEffect(() => {
     // Reset the user preference when we go from not having compat player to having it
@@ -2732,7 +2745,7 @@ function App() {
                         {renderSubtitles()}
                       </video>
 
-                      {filePath != null && compatPlayerEnabled && <MediaSourcePlayer rotate={effectiveRotation} filePath={filePath} videoStream={activeVideoStream} audioStreams={activeAudioStreams} masterVideoRef={videoRef} mediaSourceQuality={mediaSourceQuality} ffmpegHwaccel={ffmpegHwaccel} baseVideoStyle={mainVideoStyle} />}
+                      {filePath != null && compatPlayerEnabled && <MediaSourcePlayer rotate={effectiveRotation} filePath={filePath} videoStream={activeVideoStream} audioStreams={activeAudioStreams} masterVideoRef={videoRef} mediaSourceQuality={mediaSourceQuality} hdrPreviewMode={hdrPreviewMode} ffmpegHwaccel={ffmpegHwaccel} baseVideoStyle={mainVideoStyle} />}
                     </div>
 
                     {bigWaveformEnabled && <BigWaveform waveforms={waveforms} relevantTime={relevantTime} playing={playing} fileDurationNonZero={fileDurationNonZero} zoom={zoomUnrounded} seekRel={seekRel} darkMode={darkMode} />}
@@ -2751,6 +2764,17 @@ function App() {
                         )}
 
                         <div style={{ cursor: 'pointer', pointerEvents: 'initial', color: 'var(--gray-12)', opacity: 0.7, padding: '.2em', marginLeft: '.5em' }} role="button" onClick={() => incrementMediaSourceQuality()} title={t('Select playback quality')}>{mediaSourceQualities[mediaSourceQuality]}</div>
+
+                        {hdrCompatCodec != null && (
+                          <div
+                            style={{ cursor: 'pointer', pointerEvents: 'initial', color: 'var(--gray-12)', opacity: 0.7, padding: '.2em', marginLeft: '.25em' }}
+                            role="button"
+                            onClick={() => setHdrPreviewMode((mode) => (mode === 'hdr' ? 'sdr' : 'hdr'))}
+                            title={t('Toggle HDR/SDR preview')}
+                          >
+                            {hdrPreviewMode === 'hdr' ? 'HDR' : 'SDR'}
+                          </div>
+                        )}
 
                         {!compatPlayerRequired && <FaRegTimesCircle role="button" style={{ cursor: 'pointer', pointerEvents: 'initial', verticalAlign: 'middle', padding: '.2em' }} onClick={handleHideCompatPlayerClick} />}
                       </div>

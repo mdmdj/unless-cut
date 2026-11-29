@@ -10,11 +10,13 @@ import type { FFprobeStream } from '../../common/ffprobe';
 import { getFrameDuration } from './util';
 import type { AudioStreamInfo, FfmpegHwAccel } from '../../common/types';
 import { isHdrVideoStream } from '../../common/ffprobe';
+import { getHdrCompatVideoCodec } from '../../common/compatPlayback';
+import type { CompatVideoCodec, HdrPlaybackMode, HdrPreviewMode } from '../../common/compatPlayback';
 
 const { compatPlayer: { createMediaSourceStream } } = window.require('@electron/remote').require('./index.js');
 
 
-async function startPlayback({ path, slaveVideo, masterVideo, videoStreamIndex, audioStreams, seekTo, signal, size, fps, rotate, onCanPlay, onResetNeeded, onWaiting, ffmpegHwaccel, isHdr }: {
+async function startPlayback({ path, slaveVideo, masterVideo, videoStreamIndex, audioStreams, seekTo, signal, size, fps, rotate, onCanPlay, onResetNeeded, onWaiting, ffmpegHwaccel, videoCodec, hdrMode, colorTransfer }: {
   path: string,
   slaveVideo: ChromiumHTMLVideoElement,
   masterVideo: ChromiumHTMLVideoElement,
@@ -29,7 +31,9 @@ async function startPlayback({ path, slaveVideo, masterVideo, videoStreamIndex, 
   onResetNeeded: () => void,
   onWaiting: () => void,
   ffmpegHwaccel: FfmpegHwAccel,
-  isHdr: boolean,
+  videoCodec: CompatVideoCodec,
+  hdrMode: HdrPlaybackMode | undefined,
+  colorTransfer: string | undefined,
 }) {
   let canPlay = false;
   let bufferEndTime: number | undefined;
@@ -74,7 +78,7 @@ async function startPlayback({ path, slaveVideo, masterVideo, videoStreamIndex, 
   setStandardPlaybackRate();
 
   const codecs: string[] = [];
-  if (videoStreamIndex != null) codecs.push('avc1.42C01F');
+  if (videoStreamIndex != null) codecs.push(videoCodec.mseCodec);
   if (audioStreams.length > 0) codecs.push('mp4a.40.2');
   const codecTag = codecs.join(', ');
 
@@ -92,7 +96,7 @@ async function startPlayback({ path, slaveVideo, masterVideo, videoStreamIndex, 
     throw new Error(`Unsupported MIME type or codec: ${mimeCodec}`);
   }
 
-  mediaSourceProcess = createMediaSourceStream({ path, videoStreamIndex, audioStreams, seekTo, size, fps, rotate, ffmpegHwaccel, isHdr });
+  mediaSourceProcess = createMediaSourceStream({ path, videoStreamIndex, audioStreams, seekTo, size, fps, rotate, ffmpegHwaccel, videoEncoder: videoCodec.encoder, hdrMode, colorTransfer });
   console.log('Waiting for media source process to emit first data...');
   const readChunk = await mediaSourceProcess.promise;
   if (readChunk == null) {
@@ -308,13 +312,14 @@ async function startPlayback({ path, slaveVideo, masterVideo, videoStreamIndex, 
   processChunk();
 }
 
-function MediaSourcePlayer({ rotate, filePath, videoStream, audioStreams, masterVideoRef, mediaSourceQuality, ffmpegHwaccel, baseVideoStyle }: {
+function MediaSourcePlayer({ rotate, filePath, videoStream, audioStreams, masterVideoRef, mediaSourceQuality, hdrPreviewMode, ffmpegHwaccel, baseVideoStyle }: {
   rotate: number | undefined,
   filePath: string,
   videoStream: FFprobeStream | undefined,
   audioStreams: FFprobeStream[],
   masterVideoRef: RefObject<HTMLVideoElement | null>,
   mediaSourceQuality: number,
+  hdrPreviewMode: HdrPreviewMode,
   ffmpegHwaccel: FfmpegHwAccel,
   baseVideoStyle: CSSProperties,
 }) {
@@ -365,6 +370,17 @@ function MediaSourcePlayer({ rotate, filePath, videoStream, audioStreams, master
         if (mediaSourceQuality === 0) fps = 30;
         else if (mediaSourceQuality === 1) fps = 15;
 
+        const isHdr = videoStream != null && isHdrVideoStream(videoStream);
+        const hdrCodec = isHdr && hdrPreviewMode === 'hdr'
+          ? getHdrCompatVideoCodec({
+            videoStream,
+            hasAudio: audioStreamsForPreview.length > 0,
+            isTypeSupported: (mimeType) => MediaSource.isTypeSupported(mimeType),
+          })
+          : undefined;
+        const videoCodec: CompatVideoCodec = hdrCodec ?? { encoder: 'libx264', mseCodec: 'avc1.42C01F', hdr: false };
+        const hdrMode = hdrCodec != null ? 'passthrough' : (isHdr ? 'toneMap' : undefined);
+
         await startPlayback({
           signal: abortController.signal,
           path: filePath,
@@ -388,7 +404,9 @@ function MediaSourcePlayer({ rotate, filePath, videoStream, audioStreams, master
             setLoading(true);
           },
           ffmpegHwaccel,
-          isHdr: videoStream != null && isHdrVideoStream(videoStream),
+          videoCodec,
+          hdrMode,
+          colorTransfer: videoStream?.color_transfer,
         });
       } catch (err) {
         console.error('Preview failed', err);
@@ -401,7 +419,7 @@ function MediaSourcePlayer({ rotate, filePath, videoStream, audioStreams, master
 
     return () => abortController.abort();
     // Important that we also have eventId in the deps, so that we can restart the preview when the eventId changes
-  }, [audioStreamsForPreview, ffmpegHwaccel, filePath, masterVideoRef, mediaSourceQuality, rotate, videoStream]);
+  }, [audioStreamsForPreview, ffmpegHwaccel, filePath, hdrPreviewMode, masterVideoRef, mediaSourceQuality, rotate, videoStream]);
 
   const onFocus = useCallback<FocusEventHandler<HTMLVideoElement>>((e) => {
     // prevent video element from stealing focus in fullscreen mode https://github.com/mifi/lossless-cut/issues/543#issuecomment-1868167775

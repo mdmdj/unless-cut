@@ -55,6 +55,7 @@ A fully lossless cut can only start at a keyframe, so it starts at the keyframe 
 - Extract all tracks from a file into separate files: video, audio, subtitles, attachments and others
 - Keep data tracks, like GoPro telemetry (GPMF)
 - Choose the video and audio tracks for playback, and play several audio tracks at once
+- HDR preview: FFmpeg-assisted playback can pass HDR through as 10-bit HEVC/AV1 when the platform supports it (experimental, Windows first), with an HDR/SDR toggle in the player
 - View subtitles
 - Subtitle timing is adjusted when cutting and merging: cues active at a cut point are kept, cue ends are clipped to the clip, and merged cues are shifted to the merged timeline (text subtitle tracks)
 

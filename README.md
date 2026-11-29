@@ -19,6 +19,7 @@ This fork focuses on frame-accurate (hybrid) cutting and correct subtitle handli
 - **Maximize-compatibility mode** and automatic smart-cut fallbacks.
 - **CRF-based re-encode quality** (high by default), with bitrate as a fallback.
 - **Correct text subtitle handling** when cutting and merging: cues are rebuilt from the source, kept if active at a cut point, clipped at cut ends, re-timed for subtitle-only outputs, and shifted when merging.
+- **HDR preview**: FFmpeg-assisted playback passes HDR through as 10-bit HEVC/AV1 when the platform supports it (experimental, Windows first), with an HDR/SDR toggle in the player.
 - Fixes for smart-cut join frame loss and B-frame tail overshoot.
 
 The rest of the app is LosslessCut. Its [features](https://losslesscut.app/docs/features), [documentation](https://losslesscut.app/docs) and [FAQ](https://losslesscut.app/docs/faq) apply, except where this fork differs as listed above.

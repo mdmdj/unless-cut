@@ -16,6 +16,7 @@ It is not affiliated with, endorsed by, or supported by the LosslessCut author. 
 - Maximize-compatibility mode and automatic smart-cut fallbacks.
 - CRF-based re-encode quality (high by default), with bitrate as a fallback.
 - Correct clipping and re-timing of text subtitles when cutting and merging.
+- HDR preview passthrough for FFmpeg-assisted playback, using 10-bit HEVC/AV1 when supported (experimental, Windows first), with an HDR/SDR toggle.
 - Fixes for smart-cut join frame loss and B-frame tail overshoot.
 - Rebranding: app name and identifiers (`dj.mdm.unlesscut`), icon references, links, About panel, and translated UI strings.
 - Release automation, app-store targets, and the upstream website/publishing workflows are disabled. Local packaging is available via `yarn pack-win`.
