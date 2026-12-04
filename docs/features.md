@@ -56,6 +56,7 @@ A fully lossless cut can only start at a keyframe, so it starts at the keyframe 
 - Keep data tracks, like GoPro telemetry (GPMF)
 - Choose the video and audio tracks for playback, and play several audio tracks at once
 - HDR preview: FFmpeg-assisted playback can pass HDR through as 10-bit HEVC/AV1 when the platform supports it (experimental, Windows first), with an HDR/SDR toggle in the player
+- Optional mpv sidecar preview (experimental, Windows first): open the current file in a separate mpv window and mirror play/pause and settled seeks from the editor, for comparing exact frames and A/V sync
 - View subtitles
 - Subtitle timing is adjusted when cutting and merging: cues active at a cut point are kept, cue ends are clipped to the clip, and merged cues are shifted to the merged timeline (text subtitle tracks)
 

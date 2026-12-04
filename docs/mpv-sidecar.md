@@ -1,8 +1,8 @@
 # mpv sidecar prototype
 
 This branch explores replacing the FFmpeg → MSE preview with an mpv sidecar window.
-Nothing in this branch is wired into the editor UI yet. It provides the mpv control
-layer and a sync/comparison probe so timecode and frame correspondence can be
+The sidecar and comparison controls are wired into the editor as a prototype. It
+also provides a sync/comparison probe so timecode and frame correspondence can be
 validated first.
 
 ## Architecture
@@ -58,9 +58,11 @@ comparison or a test of the actual export.
 
 ## Editor integration (prototype)
 
-When a video is open, a small `mpv` control appears at the top-left of the video area.
-It starts a separate mpv window at the current playhead; clicking it again re-syncs
-mpv to the current playhead. `×` closes the sidecar.
+When a video is open, the playback controls live in the top bar next to the track
+controls. The `mpv` button starts a separate mpv window at the current playhead;
+clicking it again re-syncs mpv to the current playhead. `×` closes the sidecar.
+The same group exposes the FFmpeg-assisted playback quality/HDR options, volume and
+the playback stream selector, so those controls no longer draw over the video.
 
 The existing editor player stays active. Play/pause and settled seeks are mirrored
 one-way from the editor player to mpv; there is no continuous clock correction. That

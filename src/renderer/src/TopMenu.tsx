@@ -13,6 +13,8 @@ import useUserSettings from './hooks/useUserSettings';
 import useActionTitle from './hooks/useActionTitle';
 import styles from './TopMenu.module.css';
 import OutDirSelector from './components/OutDirSelector';
+import PlaybackControls from './components/PlaybackControls';
+import type { PlaybackControlsProps } from './components/PlaybackControls';
 
 
 const { stat } = window.require('node:fs/promises');
@@ -35,6 +37,7 @@ function TopMenu({
   selectedSegments,
   isCustomFormatSelected,
   toggleDarkMode,
+  playbackControlsProps,
 }: {
   filePath: string | undefined,
   fileFormat: string | undefined,
@@ -49,6 +52,7 @@ function TopMenu({
   selectedSegments: unknown[],
   isCustomFormatSelected: boolean,
   toggleDarkMode: () => void,
+  playbackControlsProps?: PlaybackControlsProps | undefined,
 }) {
   const { t } = useTranslation();
   const { customOutDir, setCustomOutDir, simpleMode, outFormatLocked, setOutFormatLocked, darkMode } = useUserSettings();
@@ -115,6 +119,13 @@ function TopMenu({
             {enabledStreamsFilter == null && <FaFilter style={{ fontSize: '.7em', marginRight: '.4em' }} />}
             {t('Filter tracks')}
           </Button>
+        </>
+      )}
+
+      {playbackControlsProps != null && (
+        <>
+          <div style={{ width: 1, height: '1.4em', background: 'var(--gray-7)', margin: '0 .2em' }} />
+          <PlaybackControls {...playbackControlsProps} />
         </>
       )}
 

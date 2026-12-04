@@ -1,0 +1,35 @@
+.playback {
+  display: flex;
+  align-items: center;
+  gap: .3em;
+  flex-wrap: wrap;
+}
+
+.overlay {
+  padding: .3em;
+  border-radius: .3em;
+  background: color-mix(in srgb, var(--gray-1) 75%, transparent);
+  backdrop-filter: blur(7px);
+}
+
+.engine {
+  display: flex;
+  align-items: center;
+  gap: .25em;
+  flex-wrap: wrap;
+  padding: .1em .25em;
+  border-radius: .3em;
+  outline: .05em solid var(--gray-7);
+}
+
+.engineLabel {
+  opacity: .7;
+  margin: 0 .2em;
+  white-space: nowrap;
+}
+
+.streamSelector {
+  position: relative;
+  display: flex;
+  align-items: center;
+}

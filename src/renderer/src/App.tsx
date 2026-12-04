@@ -1,7 +1,5 @@
 import type { CSSProperties, ReactEventHandler, FocusEventHandler, DragEventHandler } from 'react';
 import { memo, useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { FaRegTimesCircle } from 'react-icons/fa';
-import { MdRotate90DegreesCcw } from 'react-icons/md';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import i18n from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -43,8 +41,8 @@ import Timeline from './Timeline';
 import BottomBar from './BottomBar';
 import ExportConfirm from './components/ExportConfirm';
 import ValueTuners from './components/ValueTuners';
-import VolumeControl from './components/VolumeControl';
-import PlaybackStreamSelector from './components/PlaybackStreamSelector';
+import PlaybackControls from './components/PlaybackControls';
+import type { PlaybackControlsProps } from './components/PlaybackControls';
 import BatchFilesList from './components/BatchFilesList';
 import ConcatDialog from './components/ConcatDialog';
 import KeyboardShortcuts from './components/KeyboardShortcuts';
@@ -221,19 +219,30 @@ function App() {
 
   const handleMpvOpen = useCallback(async () => {
     if (filePath == null) return;
-    const time = videoRef.current?.currentTime ?? 0;
-    const result = await mainApi.mpvOpen(filePath, time);
-    if (result.ok) {
-      setMpvSidecarOpen(true);
-    } else {
+    try {
+      const time = videoRef.current?.currentTime ?? 0;
+      const result = await mainApi.mpvOpen(filePath, time);
+      if (result.ok) {
+        setMpvSidecarOpen(true);
+      } else {
+        setMpvSidecarOpen(false);
+        errorToast(result.error ?? i18n.t('Could not open the mpv preview'));
+      }
+    } catch (err: unknown) {
       setMpvSidecarOpen(false);
-      errorToast(result.error ?? i18n.t('Could not open the mpv preview'));
+      const message = err instanceof Error ? err.message : String(err);
+      errorToast(message);
+      console.error('Failed to open mpv sidecar', err);
     }
   }, [filePath, videoRef]);
 
   const handleMpvClose = useCallback(async () => {
     setMpvSidecarOpen(false);
-    await mainApi.mpvClose();
+    try {
+      await mainApi.mpvClose();
+    } catch (err: unknown) {
+      console.error('Failed to close mpv sidecar', err);
+    }
   }, []);
 
   useEffect(() => {
@@ -774,6 +783,38 @@ function App() {
     setPreviewFilePath(undefined);
     setUsingDummyVideo(false);
   }, [setHideCompatPlayer, setPreviewFilePath, setUsingDummyVideo]);
+
+  const handleToggleHdrPreview = useCallback(() => {
+    setHdrPreviewMode((mode) => (mode === 'hdr' ? 'sdr' : 'hdr'));
+  }, []);
+
+  const playbackControlsProps = useMemo<PlaybackControlsProps>(() => ({
+    compatPlayerEnabled,
+    compatPlayerRequired,
+    isRotationSet,
+    hdrPreviewAvailable: hdrCompatCodec != null,
+    hdrPreviewMode,
+    onToggleHdrPreview: handleToggleHdrPreview,
+    mediaSourceQualityLabel: mediaSourceQualities[mediaSourceQuality] ?? 'HD',
+    onCycleMediaSourceQuality: incrementMediaSourceQuality,
+    onHideCompatPlayerClick: handleHideCompatPlayerClick,
+    mpvSidecarOpen,
+    onMpvOpen: handleMpvOpen,
+    onMpvClose: handleMpvClose,
+    playbackVolume,
+    setPlaybackVolume,
+    onToggleMutedClick: toggleMuted,
+    showPlaybackStreamSelector: shouldShowPlaybackStreamSelector,
+    subtitleStreams,
+    videoStreams,
+    audioStreams,
+    activeSubtitleStreamIndex,
+    activeVideoStreamIndex,
+    activeAudioStreamIndexes,
+    onActiveSubtitleChange,
+    onActiveVideoStreamChange,
+    onActiveAudioStreamsChange,
+  }), [activeAudioStreamIndexes, activeSubtitleStreamIndex, activeVideoStreamIndex, audioStreams, compatPlayerEnabled, compatPlayerRequired, handleHideCompatPlayerClick, handleMpvClose, handleMpvOpen, handleToggleHdrPreview, hdrCompatCodec, hdrPreviewMode, incrementMediaSourceQuality, isRotationSet, mediaSourceQuality, mpvSidecarOpen, onActiveAudioStreamsChange, onActiveSubtitleChange, onActiveVideoStreamChange, playbackVolume, setPlaybackVolume, shouldShowPlaybackStreamSelector, subtitleStreams, toggleMuted, videoStreams]);
 
   const { captureFrameFromTag, captureFrameFromFfmpeg, captureFrameToClipboard, captureFramesRange } = useFrameCapture({ appendFfmpegCommandLog, formatTimecode, treatInputFileModifiedTimeAsStart, treatOutputFileModifiedTimeAsStart, fileDuration });
 
@@ -2722,6 +2763,7 @@ function App() {
                   setStreamsSelectorShown={setStreamsSelectorShown}
                   selectedSegments={segmentsOrInverse.selected}
                   toggleDarkMode={toggleDarkMode}
+                  playbackControlsProps={isFileOpened ? playbackControlsProps : undefined}
                 />
 
                 <div style={{ flexGrow: 1, display: 'flex', overflowY: 'hidden' }}>
@@ -2745,14 +2787,6 @@ function App() {
 
                   {/* Middle part (also shown in fullscreen): */}
                   <div style={{ position: 'relative', flexGrow: 1, overflow: 'hidden' }} ref={videoContainerRef}>
-                    {isFileOpened && hasVideo && (
-                      <div className="no-user-select" style={{ position: 'absolute', top: 0, left: 0, zIndex: 1, marginTop: '1em', marginLeft: '1em', display: 'flex', alignItems: 'center', gap: '.25em', color: 'var(--gray-12)', opacity: 0.7 }}>
-                        <div style={{ cursor: 'pointer', pointerEvents: 'initial', padding: '.2em' }} role="button" onClick={() => { handleMpvOpen().catch((err: unknown) => console.error('Failed to open mpv sidecar', err)); }} title={t('Open the mpv sidecar, or sync it to the current position')}>mpv</div>
-                        {mpvSidecarOpen && (
-                          <div style={{ cursor: 'pointer', pointerEvents: 'initial', padding: '.2em' }} role="button" onClick={() => { handleMpvClose().catch((err: unknown) => console.error('Failed to close mpv sidecar', err)); }} title={t('Close the mpv sidecar')}>×</div>
-                        )}
-                      </div>
-                    )}
                     {!isFileOpened && <NoFileLoaded mifiLink={mifiLink} currentCutSeg={currentCutSeg} onClick={openFilesDialog} darkMode={darkMode} keyBindingByAction={keyBindingByAction} />}
 
                     <div className="no-user-select" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, visibility: !isFileOpened || !hasVideo || bigWaveformEnabled ? 'hidden' : undefined }} onWheel={onTimelineWheel}>
@@ -2791,53 +2825,21 @@ function App() {
 
                     {bigWaveformEnabled && <BigWaveform waveforms={waveforms} relevantTime={relevantTime} playing={playing} fileDurationNonZero={fileDurationNonZero} zoom={zoomUnrounded} seekRel={seekRel} darkMode={darkMode} />}
 
-                    {compatPlayerEnabled && (
-                      <div style={{ position: 'absolute', top: 0, right: 0, left: 0, marginTop: '1em', marginLeft: '1em', color: 'var(--gray-12)', opacity: 0.7, display: 'flex', alignItems: 'center', pointerEvents: 'none' }}>
-                        {isRotationSet ? (
-                          <>
-                            <MdRotate90DegreesCcw size={26} style={{ marginRight: 5 }} />
-                            {t('Rotation preview')}
-                          </>
-                        ) : (
-                          <>
-                            {t('FFmpeg-assisted playback')}
-                          </>
-                        )}
-
-                        <div style={{ cursor: 'pointer', pointerEvents: 'initial', color: 'var(--gray-12)', opacity: 0.7, padding: '.2em', marginLeft: '.5em' }} role="button" onClick={() => incrementMediaSourceQuality()} title={t('Select playback quality')}>{mediaSourceQualities[mediaSourceQuality]}</div>
-
-                        {hdrCompatCodec != null && (
-                          <div
-                            style={{ cursor: 'pointer', pointerEvents: 'initial', color: 'var(--gray-12)', opacity: 0.7, padding: '.2em', marginLeft: '.25em' }}
-                            role="button"
-                            onClick={() => setHdrPreviewMode((mode) => (mode === 'hdr' ? 'sdr' : 'hdr'))}
-                            title={t('Toggle HDR/SDR preview')}
-                          >
-                            {hdrPreviewMode === 'hdr' ? 'HDR' : 'SDR'}
-                          </div>
-                        )}
-
-                        {!compatPlayerRequired && <FaRegTimesCircle role="button" style={{ cursor: 'pointer', pointerEvents: 'initial', verticalAlign: 'middle', padding: '.2em' }} onClick={handleHideCompatPlayerClick} />}
+                    {fullscreen && isFileOpened && hasVideo && (
+                      <div style={{ position: 'absolute', top: 0, right: 0, zIndex: 1, marginTop: '1em', marginRight: '1em' }}>
+                        <PlaybackControls {...playbackControlsProps} overlay />
                       </div>
                     )}
 
-                    {isFileOpened && (
+                    {isFileOpened && !showRightBar && (
                       <div className="no-user-select" style={{ position: 'absolute', right: 0, bottom: 0, marginBottom: 10, display: 'flex', alignItems: 'flex-end' }}>
-                        <VolumeControl playbackVolume={playbackVolume} setPlaybackVolume={setPlaybackVolume} onToggleMutedClick={toggleMuted} />
-
-                        {shouldShowPlaybackStreamSelector && (
-                          <PlaybackStreamSelector subtitleStreams={subtitleStreams} videoStreams={videoStreams} audioStreams={audioStreams} activeSubtitleStreamIndex={activeSubtitleStreamIndex} activeVideoStreamIndex={activeVideoStreamIndex} activeAudioStreamIndexes={activeAudioStreamIndexes} onActiveSubtitleChange={onActiveSubtitleChange} onActiveVideoStreamChange={onActiveVideoStreamChange} onActiveAudioStreamsChange={onActiveAudioStreamsChange} />
-                        )}
-
-                        {!showRightBar && (
-                          <IoMdMenu
-                            title={t('Show sidebar')}
-                            size={30}
-                            role="button"
-                            style={{ marginRight: 10, color: 'var(--gray-12)', opacity: 0.7 }}
-                            onClick={toggleSegmentsList}
-                          />
-                        )}
+                        <IoMdMenu
+                          title={t('Show sidebar')}
+                          size={30}
+                          role="button"
+                          style={{ marginRight: 10, color: 'var(--gray-12)', opacity: 0.7 }}
+                          onClick={toggleSegmentsList}
+                        />
                       </div>
                     )}
 
